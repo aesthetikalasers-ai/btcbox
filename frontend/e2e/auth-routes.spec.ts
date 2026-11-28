@@ -111,7 +111,7 @@ test("email and password login remains available through Supabase Auth", async (
   await page.goto("/login");
   await page.getByLabel("Username or email").fill("email-user@example.invalid");
   await page.getByLabel("Password", { exact: true }).fill("StrongPassphrase123");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
 
   await expect.poll(() => authRequests.length).toBe(1);
   await expect(page).toHaveURL(/\/home$/);
