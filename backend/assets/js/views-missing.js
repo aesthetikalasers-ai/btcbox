@@ -135,35 +135,11 @@ VIEWS.fiat = function(){
     '#/me');
 };
 
-/* ================= #/cards 银行卡 (no interface → empty shell + disabled add) ================= */
-VIEWS.cards = function(){
-  return '<div class="va-page va-page-narrow">'+
-    vmHeader('Bank Cards','Link a bank card for fiat withdrawals','#/me')+
-    '<div class="va-banner va-banner-warn">The bank card interface is not connected. This preview <b>will not link a real card</b>.</div>'+
-    '<div id="cards-list"></div>'+
-    '<button id="cards-add" class="btn btn-primary btn-block" style="padding:12px;margin-top:4px">'+
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="vertical-align:-2px;margin-right:6px"><path d="M12 5v14M5 12h14"/></svg>Add Bank Card'+
-    '</button>'+
-  '</div>';
-};
-VIEWS.cards.afterRender = function(){
-  // no real interface → honest empty state (no fake cards)
-  $('#cards-list').innerHTML='<div class="card va-empty"><div class="va-empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.4"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></div><div class="va-empty-title">No Linked Bank Cards</div><div class="va-empty-sub">Once connected, you can link a card in your name for fiat withdrawals</div></div>';
-  $('#cards-add').onclick=function(){
-    BTCBox.modal({
-      title:'Add Bank Card',
-      content:'<form id="card-form">'+
-        '<div class="va-field"><label class="va-field-label">Bank</label><select id="card-bank" class="va-input" disabled><option>China Merchants Bank</option><option>ICBC</option><option>China Construction Bank</option></select></div>'+
-        '<div class="va-field"><label class="va-field-label">Cardholder Name (matching KYC)</label><input id="card-holder" class="va-input" placeholder="Enter name" disabled></div>'+
-        '<div class="va-field"><label class="va-field-label">Card Number</label><input id="card-num" class="va-input num" placeholder="Enter card number" disabled></div>'+
-        '<div class="va-field"><label class="va-field-label">Bank-Registered Phone</label><input id="card-phone" class="va-input num" placeholder="Used for verification codes" disabled></div>'+
-        '<div class="va-banner va-banner-warn" style="margin:0">Bank card linking is not connected; this form is disabled.</div>'+
-      '</form>',
-      buttons:[{text:'Linking Unavailable',variant:'ghost',disabled:true,onClick:function(c){c();}},{text:'Close',variant:'primary',onClick:function(c){c();}}],
-      closable:true
-    });
-  };
-};
+/* ================= #/cards legacy route ================= */
+// The old disabled bank-card preview has been retired. Route legacy links to
+// the account hub instead of displaying obsolete or misleading availability copy.
+VIEWS.cards = VIEWS.me;
+VIEWS.cards.afterRender = VIEWS.me.afterRender;
 
 /* ================= #/transfer 划转 (no transfer interface; balances real) ================= */
 VIEWS.transfer = function(){
