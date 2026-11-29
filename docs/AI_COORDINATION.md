@@ -112,3 +112,32 @@ For PR #146 exact head `3967f079ba980d7eb98f90c54b1e7e69563ad8d9`:
 - Hosted Supabase schema parity, real staging Email/Google auth, SMTP behavior, Worker deployment/monitoring, and independent visual owner sign-off remain NOT VERIFIED.
 - Next: verify all Actions on PR #148's final exact head, especially production-bundle fixed-width and continuous responsive tests and the 44px hit-area assertion; inspect route tests and screenshots; keep PR #148 Draft pending owner review and all release gates.
 - No PR merge, production deployment, Vercel mutation, hosted Supabase write/DDL/RLS/Auth/flag change, database reset, real financial operation, real user/session inspection, or locked Spot trading-page layout change was performed.
+
+
+## 2026-11-29 latest-main SQL/API contract recheck
+
+Source revisions read from main:
+- `backend/api-core.js`: blob `b0caa4ef227c44faffb1031d69700fbb58c46653`.
+- `backend/supabase/sql/0041_perpetual_contract_v1.sql`: blob `b54d6a03a8396896421b68be483e8f2931a69502`.
+- `backend/supabase/sql/0051_perpetual_market_min_notional_v1.sql`: blob `1624ac7570ca065cac981af4a78729dfba6b96b8`.
+- `frontend/src/lib/api.ts`: blob `1c774ab2cfd71c33c437750371f8378788f772cb`.
+- `frontend/src/features/admin/AdminPage.tsx`: blob `59a5e3805718e6f448edc78782f9d6ebbc78fd80`.
+- `backend/.env.example`: blob `18292ce49bb3a11e3e3e855b5744348ab9f082dd`.
+
+### Perpetual close-position authorization, idempotency and rate limiting
+- Auth/fail-closed gates are present in `backend/api-core.js:3668-3676`: the route requires an authenticated user, rejects frozen accounts, requires `perpetualEngineEnabled()`, validates symbol and client_order_id, and scopes the position read/RPC to `user.uid`.
+- The API then reads the current position at line 3677 and returns `NO_POSITION` at line 3678 before calling the idempotent RPC. It derives the RPC quantity from the current position at lines 3679-3686. Therefore a full-close retry can be rejected before SQL replay; after a partial fill, a retry can send a changed quantity and fail the existing request-payload comparison.
+- No `rateCheckShared` call exists in this close-position route. The shared policy map at `api-core.js:966-984` has `spot_order` and `spot_cancel`, but no dedicated close-position scope.
+- SQL itself is materially stronger than the API call order: migration 0041 uses a user/client-order advisory lock and unique `(user_id, client_order_id)`; duplicate lookup occurs before market/risk validation and compares symbol, type, side, leverage, quantity, `reduce_only`, `close_position`, and price (`0041:473-530`). The SQL source-contract test checks the close/reduce flags, but it does not establish route-level full-close/partial-fill replay behavior.
+- Owner proposal: move replay resolution ahead of the position pre-read (or introduce a stable close-intent RPC that atomically locks/reads the position and resolves replay); preserve original request quantity/hash for retries; add a dedicated shared close rate-limit policy and route-level tests for concurrent, full-close, and partial-fill retries. Keep failures closed if shared rate limiting is unavailable. Route/SQL implementation remains Core/API/DB owner scope, not AI 2.
+
+### Admin Perpetual market configuration contract
+- UI retains a `system_config.write` permission guard at `AdminPage.tsx:1407-1409`; backend independently enforces the same permission at `api-core.js:5333-5335`. Backend keeps the market status hardcoded to `paused` at line 5355, so this endpoint is configuration/prewarm, not trading activation.
+- The frontend API type at `api.ts:1646-1647` accepts the Perpetual market body without `request_id`; the Admin save handler at `AdminPage.tsx:1407+` does not create/persist a Perpetual request id. This differs from Spot's `request_id`/replay contract.
+- Backend currently validates, writes an audit entry, saves local state, flushes audit, and only then performs a REST upsert (`api-core.js:5370-5384`). There is no canonical request hash or exact replay contract for this operation. A retry after timeout can repeat the audit attempt; an upsert failure can leave an audit entry for an unsuccessful config write.
+- Owner proposal: UI/API/DB jointly define a persisted request_id, canonical payload hash, exact replay response, mismatch rejection, and atomic audit+upsert RPC. Do not add a frontend-only field or bypass `system_config.write`.
+
+### Worker readiness and fail-closed behavior
+- `perpetualEngineEnabled()` at `api-core.js:464-470` requires engine enabled, `FINANCIAL_PERPETUAL_WORKERS_READY === '1'`, and `financialWritesEnabled()`. The close route fails closed when that combined gate is false.
+- `backend/.env.example` documents `FINANCIAL_PERPETUAL_ENGINE_ENABLED=0` but omits `FINANCIAL_PERPETUAL_WORKERS_READY=0`. Core/Backend owner should add the explicit default-off example and deployment preflight coverage; no runtime or hosted flag was changed.
+- No evidence in this run establishes hosted schema parity, staging Email/Google authentication, or actual funding/liquidation Worker deployment/monitoring.
