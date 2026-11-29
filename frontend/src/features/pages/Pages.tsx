@@ -1759,12 +1759,18 @@ export function WithdrawPage(){
     ...(account?.twofa_enabled?{twofa_code:twofaCode}:{})
    });
    requestAccepted=true;
-   const latest=await getAccount();
-   setAccount(latest);
-   const confirmed=(latest.withdrawals||[]).some(item=>item.id===result.withdrawal_id);
-   if(!confirmed){setError("Your withdrawal status is not yet confirmed. Check withdrawal history before trying again.");return;}
+   // A successful POST response already confirms that the server accepted this
+   // exact request ID. Do not turn a successful withdrawal into an "unconfirmed"
+   // state just because the subsequent account refresh is unavailable.
    clearPending();setAmount("");setFundPassword("");setTwofaCode("");
    setActionMessage(result.duplicate?t("This withdrawal request was already received and confirmed."):t("Withdrawal request submitted. You can track its progress in withdrawal history."));
+   try{
+    const latest=await getAccount();
+    setAccount(latest);
+   }catch{
+    // The withdrawal itself is confirmed; a stale account snapshot must not
+    // force the user into a duplicate retry flow.
+   }
    setReload(value=>value+1);
   }catch(reason){
    setError(t("Withdrawal result is unconfirmed. Keep the same request ID and check withdrawal history before retrying."));
