@@ -1834,7 +1834,7 @@ export function WithdrawPage(){
  const bankAmountValid=bankAmount.trim()!==""&&Number.isFinite(Number(bankAmount))&&Number(bankAmount)>0;
  const bankPendingStorageKey=account?.uid?"btcbox.withdraw.bank.pending.v1."+account.uid:"";
  const clearBankPending=()=>{if(bankPendingStorageKey){try{window.localStorage.removeItem(bankPendingStorageKey);}catch{}}setBankPending(null);};
- const bankCanSubmit=!!config?.actions_enabled&&!!selectedBankAddress&&!bankPending&&bankBalanceVerified&&bankAmountValid&&Number(bankAmount)<=Number(bankBalance)+1e-12&&!!bankFundPassword.trim()&&(!account?.twofa_enabled||/^\d{6}$/.test(bankTwofaCode))&&!bankSubmitting;
+ const bankCanSubmit=!!config?.actions_enabled&&!!selectedBankAddress&&(!bankPending&&(bankBalanceVerified&&bankAmountValid&&Number(bankAmount)<=Number(bankBalance)+1e-12)||!!bankPending)&&!!bankFundPassword.trim()&&(!account?.twofa_enabled||/^\d{6}$/.test(bankTwofaCode))&&!bankSubmitting;
  const submitBank=async(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();
   if(!bankCanSubmit||!selectedBankAddress||bankSubmitting)return;
