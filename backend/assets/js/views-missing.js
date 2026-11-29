@@ -88,13 +88,6 @@ VIEWS.me = function(){
       '<div class="va-hub-section-head"><div><h2 id="hub-support-title">Help & Support</h2><p>Get assistance with your account and services</p></div><span class="va-hub-section-index">02</span></div>'+
       '<div class="va-hub-panel">'+hubLink('#/support','Customer Support','Contact the BTCBOX support team',supportPath,'')+'</div>'+
     '</section>'+
-    '<section class="va-hub-section va-hub-secondary" aria-labelledby="hub-services-title">'+
-      '<div class="va-hub-section-head"><div><h2 id="hub-services-title">Additional Services</h2><p>Some services are not connected yet</p></div></div>'+
-      '<div class="va-hub-panel">'+
-        hubLink('#/fiat','Fiat & Payment Services','Fiat channels and payment management',paymentPath,'<span class="va-hub-preview">Preview</span>')+
-        hubLink('#/invite','Rewards & Referrals','Referral programme information',rewardsPath,'<span class="va-hub-preview">Preview</span>')+
-      '</div>'+
-    '</section>'+
     '<button type="button" id="me-logout" class="va-hub-logout"><span class="va-hub-logout-icon" aria-hidden="true">↗</span><span><b>Log Out</b><small>Sign out of this BTCBOX account</small></span></button>'+
   '</div>';
 };
@@ -128,11 +121,15 @@ VIEWS.me.afterRender = function(){
   var lo=$('#me-logout'); if(lo) lo.onclick=function(){ if(window.confirmLogout) window.confirmLogout(); };
 };
 
-/* ================= #/fiat 法币 (no interface → placeholder) ================= */
+/* ================= #/fiat legacy route ================= */
+// Fiat deposits and general fiat payment services are not offered here.
+// Bank withdrawals are available from the dedicated withdrawal page.
 VIEWS.fiat = function(){
-  return vmSoon('Fiat','Fiat deposits / withdrawals / balance / payment methods / records',
-    ['Fiat deposits — multiple payment channels and arrival notifications','Fiat withdrawals — withdraw to a linked bank card in your name','Fiat balance — multi-currency balances and transaction details','Payment management — link bank cards and third-party channels','Records and order details — track the complete fiat order lifecycle'],
-    '#/me');
+  return '<div class="va-page va-page-narrow">'+
+    vmHeader('Fiat Services','Bank withdrawals are managed separately','#/me')+
+    '<div class="card va-soon"><div class="va-soon-title">Fiat deposits are unavailable</div>'+
+    '<div class="va-soon-sub">Use the Withdraw page for supported bank payouts. This page does not accept deposits or link payment cards.</div>'+
+    '<a href="#/withdraw" class="btn btn-primary">Go to Withdraw</a></div></div>';
 };
 
 /* ================= #/cards legacy route ================= */
@@ -141,77 +138,19 @@ VIEWS.fiat = function(){
 VIEWS.cards = VIEWS.me;
 VIEWS.cards.afterRender = VIEWS.me.afterRender;
 
-/* ================= #/transfer 划转 (no transfer interface; balances real) ================= */
+/* ================= #/transfer legacy route ================= */
+// Do not show a transfer form until an executable transfer API is connected.
 VIEWS.transfer = function(){
-  var coins=state.balances?Object.keys(state.balances):['USDT'];
-  if(!coins.length) coins=['USDT'];
-  var coinOpts=coins.map(function(c){return '<option value="'+c+'">'+c+'</option>';}).join('');
   return '<div class="va-page va-page-narrow">'+
-    vmHeader('Transfer','Transfer between accounts (available balances are live data)','#/me')+
-    '<div class="va-banner va-banner-warn">The transfer interface is not connected. Balances are live, but <b>confirmation will not execute a real transfer</b>.</div>'+
-    '<div class="card va-transfer-box">'+
-      '<div class="va-acc-select">'+
-        '<div class="va-field"><label class="va-field-label">From</label><select id="tf-from" class="va-input"><option value="spot">Spot Account</option><option value="earn">Earn Account</option></select></div>'+
-        '<div class="va-swap" id="tf-swap" title="Swap direction"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg></div>'+
-        '<div class="va-field"><label class="va-field-label">To</label><select id="tf-to" class="va-input"><option value="earn">Earn Account</option><option value="spot">Spot Account</option></select></div>'+
-      '</div>'+
-      '<div class="va-field"><label class="va-field-label">Asset</label><select id="tf-coin" class="va-input">'+coinOpts+'</select>'+
-        '<div class="va-avail"><span>Available</span><span><span id="tf-avail" class="num">—</span> <button type="button" class="va-max-btn" id="tf-max">MAX</button></span></div>'+
-      '</div>'+
-      '<div class="va-field"><label class="va-field-label">Amount</label><div class="va-input-wrap"><input id="tf-amount" class="va-input num" type="text" inputmode="decimal" placeholder="0.00"><span class="va-input-suffix" id="tf-coin-sym">USDT</span></div></div>'+
-      '<button id="tf-submit" class="btn btn-primary btn-block" style="padding:12px">Confirm Transfer</button>'+
-    '</div>'+
-  '</div>';
-};
-VIEWS.transfer.afterRender = function(){
-  // refresh real balances
-  try{ apiAdapter.account().catch(function(){}); }catch(e){}
-  function avail(){
-    var coin=$('#tf-coin').value;
-    var b=(state.balances&&state.balances[coin])||{};
-    var free=Number(b.free||0);
-    $('#tf-avail').textContent=fmt(free, coin==='USDT'?2:6)+' '+coin;
-    $('#tf-coin-sym').textContent=coin;
-    return free;
-  }
-  avail();
-  $('#tf-coin').onchange=avail;
-  $('#tf-swap').onclick=function(){
-    var f=$('#tf-from'), t=$('#tf-to');
-    var fv=f.value, tv=t.value;
-    f.value=tv; t.value=fv;
-  };
-  $('#tf-max').onclick=function(){ var free=avail(); $('#tf-amount').value=free?String(free):''; };
-  $('#tf-submit').onclick=function(){
-    var from=$('#tf-from').value, to=$('#tf-to').value, coin=$('#tf-coin').value, amt=$('#tf-amount').value;
-    var fromName=$('#tf-from option:checked').textContent, toName=$('#tf-to option:checked').textContent;
-    if(from===to){ toast('Source and destination accounts must be different.','err'); return; }
-    if(!amt||Number(amt)<=0){ toast('Enter a valid transfer amount.','err'); return; }
-    var b=(state.balances&&state.balances[coin])||{};
-    if(Number(amt)>Number(b.free||0)){ toast('Transfer amount exceeds available balance.','err'); return; }
-    BTCBox.modal({
-      title:'Confirm Transfer',
-      content:'<div class="va-confirm-row"><span class="va-confirm-k">From</span><span class="va-confirm-v down">'+fromName+'</span></div>'+
-        '<div class="va-confirm-row"><span class="va-confirm-k">To</span><span class="va-confirm-v up">'+toName+'</span></div>'+
-        '<div class="va-confirm-row"><span class="va-confirm-k">Asset</span><span class="va-confirm-v">'+coin+'</span></div>'+
-        '<div class="va-confirm-row"><span class="va-confirm-k">Amount</span><span class="va-confirm-v">'+fmt(Number(amt),coin==='USDT'?2:6)+' '+coin+'</span></div>'+
-        '<div class="va-banner va-banner-warn" style="margin-top:12px;margin-bottom:0">The transfer interface is not connected. This is a preview and will not execute a real transfer.</div>',
-      buttons:[{text:'Got It',variant:'primary',onClick:function(c){c();}}],
-      closable:true
-    });
-  };
+    vmHeader('Transfer','Internal account transfers','#/me')+
+    '<div class="card va-soon"><div class="va-soon-title">Internal transfers are unavailable</div>'+
+    '<div class="va-soon-sub">No transfer will be submitted from this page. Your account balances are not changed here.</div>'+
+    '<a href="#/me" class="btn btn-primary">Back to Account</a></div></div>';
 };
 
-/* ================= #/invite 邀请 (no interface → placeholder) ================= */
-VIEWS.invite = function(){
-  return vmSoon('Referrals','Invite friends and earn trading-fee commissions',
-    ['Personal invite code and link — copy and share','Commission rates — multi-level rules','Commission records — invites / total commission / details','Referral leaderboard and campaign rewards (available after integration)'],
-    '#/me');
-};
-
-/* ================= #/payment 支付方式 (no interface → placeholder) ================= */
-VIEWS.payment = function(){
-  return vmSoon('Payment Methods','Manage payment channels for fiat transactions',
-    ['Link bank cards for fiat withdrawals','Add third-party channels (Alipay / WeChat / online banking)','Enable / disable methods and set a default','Fiat transaction records and channel reconciliation'],
-    '#/me');
-};
+/* ================= #/invite and #/payment legacy routes ================= */
+// These unfinished destinations are intentionally retired instead of showing preview functionality.
+VIEWS.invite = VIEWS.me;
+VIEWS.invite.afterRender = VIEWS.me.afterRender;
+VIEWS.payment = VIEWS.me;
+VIEWS.payment.afterRender = VIEWS.me.afterRender;
