@@ -704,13 +704,20 @@ export function ContractPage() {
 
 
   const priceTick = Number(selectedMarket?.price_tick) > 0 ? Number(selectedMarket?.price_tick) : 0.01;
-  const priceDecimals = Math.max(0, Math.round(-Math.log10(priceTick)));
+  // Tick precision is not always a power of ten (for example 0.25 or 0.005).
+  // Derive decimal places from the source tick string instead of log10 rounding.
+  const marketPriceDecimals = decimalsFromTick(selectedMarket?.price_tick);
+  const priceDecimals = marketPriceDecimals >= 0 ? marketPriceDecimals : 2;
   const stepPrice = (delta: number) => {
     const current = Number(price);
     const base = Number.isFinite(current) && current > 0 ? current : 0;
-    // Round the stepped price to the market tick so +/– buttons never leave
-    // floating-point residue like 67123.34000000001.
-    const next = Math.max(priceTick, roundTo(base + delta * priceTick, priceDecimals));
+    // Move to the adjacent valid tick. This also corrects an off-tick typed
+    // value in the direction requested, without introducing float residue.
+    const scaled = base / priceTick;
+    const tickIndex = delta > 0
+      ? Math.floor(scaled + 1e-10) + 1
+      : Math.ceil(scaled - 1e-10) - 1;
+    const next = Math.max(priceTick, roundTo(tickIndex * priceTick, priceDecimals));
     setPrice(next.toFixed(priceDecimals));
   };
 
