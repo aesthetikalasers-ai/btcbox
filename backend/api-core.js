@@ -2784,6 +2784,21 @@ async function handleRequest(event, context) {
           typeof result.has_more !== 'boolean') throw new Error('Withdrawal history page read failed');
 
       const withdrawals = result.withdrawals.map(function (row) {
+        const network = String(row && row.network || '');
+        let address = String(row && row.address || '');
+        if (network === 'BANK') {
+          try {
+            const bank = JSON.parse(address);
+            if (bank && bank.type === 'bank') {
+              const account = String(bank.account_number || '');
+              const iban = String(bank.iban || '');
+              address = 'Bank · ' + String(bank.bank_name || 'Bank') + ' · ' +
+                (iban ? 'IBAN ••••' + iban.slice(-4) : (account ? 'Account ••••' + account.slice(-4) : 'Account'));
+            }
+          } catch (_) {
+            address = 'Bank payout';
+          }
+        }
         return {
           id: String(row && row.id || ''),
           coin: String(row && row.coin || ''),
@@ -2792,8 +2807,8 @@ async function handleRequest(event, context) {
           settlement_asset: String(row && row.settlement_asset || row && row.coin || ''),
           settlement_amount: row && row.settlement_amount != null ? row.settlement_amount : null,
           conversion_rate: row && row.conversion_rate != null ? row.conversion_rate : null,
-          network: String(row && row.network || ''),
-          address: String(row && row.address || ''),
+          network: network,
+          address: address,
           status: String(row && row.status || ''),
           time: row && row.time || null,
           reviewed_at: row && row.reviewed_at || null,
