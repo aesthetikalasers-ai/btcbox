@@ -1411,6 +1411,31 @@ export async function submitWithdrawal(input: {
   return payload;
 }
 
+export async function submitBankWithdrawal(input: {
+  request_id: string;
+  bank_address_id: string;
+  amount: string;
+  fund_password: string;
+  twofa_code?: string;
+}): Promise<WithdrawalSubmissionResult> {
+  if (DEMO_PREVIEW_ACTIVE) rejectDemoFinancialAction();
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/withdraw/bank`, {
+      method: "POST", credentials: "include",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      cache: "no-store", body: JSON.stringify(input),
+    });
+  } catch {
+    throw new ApiError("Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.", 0, "NETWORK_ERROR");
+  }
+  const payload = await response.json().catch(() => null) as (WithdrawalSubmissionResult & { ok?: boolean; need_login?: boolean; code?: string; msg?: string }) | null;
+  if (!response.ok || !payload || payload.ok !== true || typeof payload.withdrawal_id !== "string" || typeof payload.status !== "string") {
+    throw new ApiError(payload?.msg || "Bank withdrawal request was not confirmed. Check your withdrawal history before retrying.", payload?.need_login ? 401 : response.status, payload?.code);
+  }
+  return payload;
+}
+
 export async function getDepositAddress(coin: string, network: string, signal?: AbortSignal): Promise<string> {
   if (DEMO_PREVIEW_ACTIVE) rejectDemoFinancialAction();
   const normalizedCoin = coin.trim().toUpperCase();
