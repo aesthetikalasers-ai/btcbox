@@ -143,7 +143,7 @@ export function ContractPage() {
   const [quantity, setQuantity] = useState("");
   const [reduceOnly, setReduceOnly] = useState(false);
   const [closePosition, setClosePosition] = useState(false);
-  const [leveragePills, setLeveragePills] = useState<10 | 20 | 50 | 100>(10);
+  const [leveragePills, setLeveragePills] = useState<number>(10);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState("");
   /** Idempotency key of the last unconfirmed request, shown only on demand. */
@@ -309,7 +309,7 @@ export function ContractPage() {
   }, [mobileDepthBook]);
 
   useEffect(() => {
-    if (leveragePills > maxLeverage) setLeveragePills(maxLeverage as 10 | 20 | 50 | 100);
+    if (leveragePills > maxLeverage) setLeveragePills(maxLeverage);
   }, [maxLeverage, leveragePills]);
 
   useEffect(() => {
