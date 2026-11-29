@@ -3,8 +3,8 @@ import { AuthRestoreState } from "../../components/AuthRestoreState";
 import { multiplyDecimalStrings, multiplyDecimalStringsCeil, addDecimalStrings, divideDecimalStrings, compareDecimalStrings, isDecimalMultipleOfStep, addDecimalStep, floorDecimalToStep, roundDecimalToStep } from "../../lib/decimal";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { RefreshCw, TrendingUp, TrendingDown, Clock3, ShieldAlert, ArrowLeft, ChevronRight, ChevronDown, ChevronsLeft, ChevronsRight, KeyRound, Copy, Check, Plus, Minus, History, WifiOff, Search } from "lucide-react";
-import { ApiError, getAccount, getOrders, getMarkets, getSpotMarketPairs, getKlines, getOrderBook, getUsdtUsdRate, getTradingStatus, submitSpotOrder, cancelSpotOrder, getDepositAddress, getSavedCryptoAddresses, getWithdrawalConfig, getWithdrawalHistoryPage, submitWithdrawal, getInternalConversionQuote, submitInternalConversion, getEarnCatalog, submitEarnAction, getSupportUnread, getPublicConfig, type EarnProduct, type EarnPosition, type SavedCryptoAddress, type AccountBalance, type AccountSnapshot, type DepositRecord, type OrderRecord, type MarketTicker, type SpotMarketPair, type MarketCandle, type OrderBookSnapshot, type TradingStatus, type WithdrawalConfig, type WithdrawalRecord, submitKyc } from "../../lib/api";
+import { RefreshCw, Landmark, TrendingUp, TrendingDown, Clock3, ShieldAlert, ArrowLeft, ChevronRight, ChevronDown, ChevronsLeft, ChevronsRight, KeyRound, Copy, Check, Plus, Minus, History, WifiOff, Search } from "lucide-react";
+import { ApiError, getAccount, getOrders, getMarkets, getSpotMarketPairs, getKlines, getOrderBook, getUsdtUsdRate, getTradingStatus, submitSpotOrder, cancelSpotOrder, getDepositAddress, getSavedCryptoAddresses, getWithdrawalConfig, getWithdrawalHistoryPage, submitWithdrawal, getInternalConversionQuote, submitInternalConversion, getEarnCatalog, submitEarnAction, getSupportUnread, getPublicConfig, submitBankWithdrawal, type EarnProduct, type EarnPosition, type SavedCryptoAddress, type BankAddress, type AccountBalance, type AccountSnapshot, type DepositRecord, type OrderRecord, type MarketTicker, type SpotMarketPair, type MarketCandle, type OrderBookSnapshot, type TradingStatus, type WithdrawalConfig, type WithdrawalRecord, submitKyc } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { DEV_ACCOUNT_PLACEHOLDER, DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAccess";
 import { useAuthDialog } from "../../lib/auth-dialog";
@@ -1638,6 +1638,15 @@ export function WithdrawPage(){
  const {t,language}=useI18n();
  const [account,setAccount]=useState<AccountSnapshot|null>(null);
  const [addresses,setAddresses]=useState<SavedCryptoAddress[]>([]);
+ const [bankAddresses,setBankAddresses]=useState<BankAddress[]>([]);
+ const [bankSelectedId,setBankSelectedId]=useState("");
+ const [bankAmount,setBankAmount]=useState("");
+ const [bankFundPassword,setBankFundPassword]=useState("");
+ const [bankTwofaCode,setBankTwofaCode]=useState("");
+ const [bankSubmitting,setBankSubmitting]=useState(false);
+ const [bankError,setBankError]=useState("");
+ const [bankMessage,setBankMessage]=useState("");
+ const [bankPending,setBankPending]=useState<{version:1;request_id:string;bank_address_id:string;amount:string;created_at:number}|null>(null);
  const [config,setConfig]=useState<WithdrawalConfig|null>(null);
  const [selectedId,setSelectedId]=useState("");
  const [selectedCoin,setSelectedCoin]=useState("USDT");
@@ -1663,12 +1672,13 @@ export function WithdrawPage(){
 
  useEffect(()=>{
   const controller=new AbortController();
-  setLoading(true);setHistoryLoading(true);setHistoryRecords([]);setHistoryCursor(null);setHistoryHasMore(false);setHistoryError("");setAccount(null);setAddresses([]);setConfig(null);setError("");setNeedsSignIn(false);
+  setLoading(true);setHistoryLoading(true);setHistoryRecords([]);setHistoryCursor(null);setHistoryHasMore(false);setHistoryError("");setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);setError("");setNeedsSignIn(false);setBankError("");setBankMessage("");
   Promise.all([getAccount(controller.signal),getSavedCryptoAddresses(controller.signal),getWithdrawalConfig(controller.signal),getWithdrawalHistoryPage(null,controller.signal).catch(()=>null)])
    .then(([snapshot,book,withdrawalConfig,historyPage])=>{
     if(controller.signal.aborted)return;
-    setAccount(snapshot);setAddresses(book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"));setConfig(withdrawalConfig);if(historyPage){setHistoryRecords(historyPage.withdrawals);setHistoryCursor(historyPage.next_cursor);setHistoryHasMore(historyPage.has_more&&!!historyPage.next_cursor);}else{setHistoryError("Withdrawal history is temporarily unavailable.");}
+    setAccount(snapshot);setAddresses(book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"));setBankAddresses(book.filter((item):item is BankAddress=>item.type==="bank"));setConfig(withdrawalConfig);if(historyPage){setHistoryRecords(historyPage.withdrawals);setHistoryCursor(historyPage.next_cursor);setHistoryHasMore(historyPage.has_more&&!!historyPage.next_cursor);}else{setHistoryError("Withdrawal history is temporarily unavailable.");}
     const usable=book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"&&!item.blocked&&!item.unbound);
+    const usableBank=book.filter((item):item is BankAddress=>item.type==="bank"&&!item.blocked&&!item.unbound);
     const storageKey="btcbox.withdraw.pending.v1."+snapshot.uid;
     try{
      const raw=window.localStorage.getItem(storageKey);
@@ -1689,7 +1699,7 @@ export function WithdrawPage(){
    .catch(reason=>{
     if(reason instanceof Error&&reason.name==="AbortError")return;
     if(!controller.signal.aborted){
-    setAccount(null);setAddresses([]);setConfig(null);
+    setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);
     // A signed-out visitor is not an error: show the same localized sign-in
     // prompt as every other account page instead of a red alert carrying the
     // server's raw English message plus a retry that can never succeed.
