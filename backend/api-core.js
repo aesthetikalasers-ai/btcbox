@@ -2990,6 +2990,123 @@ async function handleRequest(event, context) {
     });
   }
 
+  // ---------- POST /api/withdraw/bank ----------
+  // Bank payout requests use the same atomic PostgreSQL withdrawal ledger as
+  // crypto withdrawals, but the destination is a saved bank account and the
+  // actual payout is completed manually by staff after approval. No blockchain
+  // broadcast is performed by this route.
+  if (path === 'withdraw/bank' && method === 'POST') {
+    if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
+    if (user.frozen) return json({ ok: false, msg: 'Account frozen. Bank withdrawals are not available. Please contact support.', code: 'ACCOUNT_FROZEN' }, 403);
+    { const rl = await rateCheckShared('withdraw_create', String(user.uid)); if (rl.unavailable) return rateLimitUnavailableJson(); if (rl.limited) return rateLimitedJson(rl.retryAfter); }
+
+    const requestId = String(body.request_id || '').trim();
+    const bankAddressId = String(body.bank_address_id || '').trim();
+    const amount = parseMoneyInput(body.amount);
+    if (!/^[A-Za-z0-9_-]{16,80}$/.test(requestId)) return json({ ok: false, code: 'INVALID_REQUEST_ID', msg: 'Invalid request ID. Please refresh and try again.' }, 400);
+    if (!bankAddressId || bankAddressId.length > 128) return json({ ok: false, code: 'INVALID_BANK_ADDRESS', msg: 'Select a valid saved bank account.' }, 400);
+    if (amount === null || compareMoney(amount, '0') <= 0 || compareMoney(amount, '1000000000000') > 0) return json({ ok: false, msg: 'Invalid amount.' }, 400);
+
+    const bankAddress = Array.isArray(user.addresses) ? user.addresses.find(function (item) {
+      return item && item.id === bankAddressId && item.type === 'bank';
+    }) : null;
+    if (!bankAddress || bankAddress.blocked || bankAddress.unbound) {
+      return json({ ok: false, code: 'BANK_ADDRESS_UNAVAILABLE', msg: 'The selected bank account is unavailable. Choose another saved bank account.' }, 403);
+    }
+
+    const fundPassword = String(body.fund_password || '');
+    const fpValid = validateFundPassword(fundPassword);
+    if (!fpValid.ok) return json({ ok: false, code: 'FUND_PASSWORD_REQUIRED', msg: fpValid.msg }, 400);
+    if (!db.security_counters) db.security_counters = {};
+    const lockKey = 'fundpwd_lock:' + user.uid;
+    const lockState = secCounterIsLocked(db.security_counters, lockKey, Date.now());
+    if (lockState.locked) return json({ ok: false, code: 'FUND_PASSWORD_LOCKED', msg: 'Too many incorrect fund password attempts. Please try again later.', retry_after: lockState.retryAfter }, 429);
+    if (typeof user.fund_password === 'string' && user.fund_password.length > 0 && !user.fund_password_hash) {
+      return json({ ok: false, code: 'FUND_PASSWORD_UPGRADE_REQUIRED', msg: 'Legacy fund password must be reset in Security Center before withdrawal' }, 403);
+    }
+    if (!verifyFundPassword(user, fundPassword)) {
+      secCounterRecordFailure(db.security_counters, lockKey, 5, 15 * 60 * 1000, Date.now());
+      try { await saveDB(db); } catch (e) { console.warn('[fundpwd-lock] persist failed:', e.message); return json({ ok: false, code: 'SECURITY_STATE_UNAVAILABLE', msg: 'Withdrawal security checks are temporarily unavailable. Please try again.' }, 503); }
+      return json({ ok: false, code: 'FUND_PASSWORD_INVALID', msg: 'Incorrect fund password, or no fund password is set. Please set one in Security Center first.' }, 403);
+    }
+    secCounterReset(db.security_counters, lockKey);
+    try { await saveDB(db); } catch (e) { console.warn('[fundpwd-lock] reset persist failed:', e.message); return json({ ok: false, code: 'SECURITY_STATE_UNAVAILABLE', msg: 'Withdrawal security checks are temporarily unavailable. Please try again.' }, 503); }
+    if (user.twofa_enabled && !/^\d{6}$/.test(String(body.twofa_code || ''))) return json({ ok: false, code: 'TWOFA_REQUIRED', msg: 'Two-factor authentication is enabled on this account. Please enter your 2FA code.' }, 400);
+    if (user.twofa_enabled && !consumeTotpStep(user, String(body.twofa_code || ''))) return json({ ok: false, code: 'TWOFA_INVALID', msg: 'Invalid or already-used 2FA code.' }, 403);
+    if (user.twofa_enabled) {
+      try { await saveDB(db); } catch (e) { return json({ ok: false, code: 'SECURITY_STATE_UNAVAILABLE', msg: 'Withdrawal security checks are temporarily unavailable. Please try again.' }, 503); }
+    }
+
+    if (!financialWritesEnabled()) return json({ ok: false, code: 'FINANCIAL_CUTOVER_INCOMPLETE', msg: 'Financial ledger cutover is incomplete. Bank withdrawal was not submitted and your balance was unchanged.' }, 503);
+    if (!supabaseStorageConfigured()) return json({ ok: false, code: 'FINANCIAL_RPC_NOT_CONFIGURED', msg: 'Financial database not configured. Bank withdrawal was not submitted.' }, 503);
+
+    const destination = JSON.stringify({
+      type: 'bank',
+      address_id: String(bankAddress.id),
+      account_holder: String(bankAddress.account_holder || ''),
+      bank_name: String(bankAddress.bank_name || ''),
+      account_number: String(bankAddress.account_number || ''),
+      iban: String(bankAddress.iban || ''),
+      country: String(bankAddress.country || ''),
+      routing_number: String(bankAddress.routing_number || ''),
+      swift: String(bankAddress.swift || ''),
+      bank_address: String(bankAddress.bank_address || '')
+    });
+    const requestHash = crypto.createHash('sha256').update([String(user.uid), 'USDT', 'BANK', String(amount), String(bankAddress.id), requestId].join('|')).digest('hex');
+    const withdrawalId = 'W' + Date.now() + crypto.randomBytes(8).toString('hex');
+
+    try {
+      const base = process.env.SUPABASE_URL.replace(/\/+$/, '');
+      const rpc = await fetch(base + '/rest/v1/rpc/create_withdrawal_atomic', {
+        method: 'POST', headers: supabaseHeaders(),
+        body: JSON.stringify({
+          p_withdrawal_id: withdrawalId,
+          p_user_id: String(user.uid),
+          p_asset: 'USDT',
+          p_network: 'BANK',
+          p_amount: String(amount),
+          p_fee: '0',
+          p_destination: destination,
+          p_request_id: requestId,
+          p_request_hash: requestHash,
+          p_require_admin_review: true,
+          p_expected_fee: '0',
+          p_settlement_asset: 'USDT',
+          p_settlement_amount: String(amount),
+          p_conversion_rate: '1'
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      const result = await rpc.json().catch(() => null);
+      if (!rpc.ok || !result || result.ok !== true || !result.withdrawal_id ||
+          !['pending', 'pending_admin_review', 'approved', 'rejected', 'broadcast', 'failed', 'completed'].includes(result.status) ||
+          result.require_admin_review !== true) {
+        const detail = JSON.stringify(result || {});
+        const insufficient = rpc.status === 400 && /insufficient funds/i.test(detail);
+        return json({
+          ok: false,
+          code: insufficient ? 'INSUFFICIENT_FUNDS' : 'FINANCIAL_RPC_FAILED',
+          msg: insufficient ? 'Insufficient available balance.' : 'Bank withdrawal request was not confirmed by the database. Please check your operation history before retrying.'
+        }, insufficient ? 400 : 503);
+      }
+      return json({
+        ok: true,
+        duplicate: result.duplicate === true,
+        withdrawal_id: result.withdrawal_id,
+        status: result.status,
+        require_admin_review: true,
+        settlement_asset: 'USDT',
+        settlement_amount: String(result.settlement_amount || amount),
+        conversion_rate: '1',
+        msg: result.duplicate === true
+          ? 'This bank withdrawal request has already been received. Do not submit it again.'
+          : 'Bank withdrawal request submitted and flagged for admin review. Staff will complete the bank payout manually after approval.'
+      });
+    } catch (_) {
+      return json({ ok: false, code: 'FINANCIAL_RPC_UNAVAILABLE', msg: 'Financial database temporarily unavailable. Bank withdrawal is unconfirmed. Please check your withdrawal history before retrying.' }, 503);
+    }
+  }
+
   // ---------- POST /api/withdraw ----------
   if (path === 'withdraw' && method === 'POST') {
     if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
