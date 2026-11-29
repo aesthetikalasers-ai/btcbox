@@ -1709,7 +1709,6 @@ export function WithdrawPage(){
      }
     }catch{setBankError("We couldn't verify the saved bank withdrawal request. Check withdrawal history before trying again.");}
    })
-)
    .catch(reason=>{
     if(reason instanceof Error&&reason.name==="AbortError")return;
     if(!controller.signal.aborted){
