@@ -785,9 +785,9 @@ export function ContractPage() {
             <div className="grid gap-1" role="group" aria-label={t("Leverage")} data-testid="perp-desktop-leverage-pills"
               style={{ gridTemplateColumns: `repeat(${leverageOptions.length}, minmax(0, 1fr))` }}>
               {leverageOptions.map((n) => (
-                <button key={n} type="button" aria-pressed={leveragePills === n} onClick={() => setLeveragePills(n)}
+                <button key={n} type="button" aria-pressed={effectiveLeverage === n} onClick={() => setLeveragePills(n)}
                   className={cn("min-h-6 rounded text-[10px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50",
-                    leveragePills === n ? "bg-brand-accent/15 text-brand-accent" : "text-brand-text-muted hover:bg-brand-surface-2 hover:text-brand-text")}>{n}×</button>
+                    effectiveLeverage === n ? "bg-brand-accent/15 text-brand-accent" : "text-brand-text-muted hover:bg-brand-surface-2 hover:text-brand-text")}>{n}×</button>
               ))}
             </div>
           </div>
