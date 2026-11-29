@@ -1696,6 +1696,19 @@ export function WithdrawPage(){
      }
     }catch{setPendingIntentInvalid(true);setError("We couldn't verify your saved withdrawal request. Check withdrawal history before trying again.");}
    })
+    const bankStorageKey="btcbox.withdraw.bank.pending.v1."+snapshot.uid;
+    try{
+     const rawBank=window.localStorage.getItem(bankStorageKey);
+     if(rawBank){
+      const savedBank=JSON.parse(rawBank);
+      const savedBankAddress=usableBank.find(item=>item.id===savedBank?.bank_address_id);
+      if(savedBank&&savedBank.version===1&&typeof savedBank.request_id==="string"&&/^[A-Za-z0-9_-]{16,100}$/.test(savedBank.request_id)&&typeof savedBank.amount==="string"&&savedBankAddress&&!savedBankAddress.blocked&&!savedBankAddress.unbound){
+       setBankPending(savedBank);setBankSelectedId(savedBank.bank_address_id);setBankAmount(savedBank.amount);
+      }else{window.localStorage.removeItem(bankStorageKey);}
+     }else{
+      setBankPending(null);setBankSelectedId(usableBank[0]?.id||"");
+     }
+    }catch{setBankError("We couldn't verify the saved bank withdrawal request. Check withdrawal history before trying again.");}
    .catch(reason=>{
     if(reason instanceof Error&&reason.name==="AbortError")return;
     if(!controller.signal.aborted){
@@ -1814,6 +1827,41 @@ export function WithdrawPage(){
    }else if(!requestAccepted&&reason instanceof ApiError&&reason.status>=400&&reason.status<500&&reason.status!==409)clearPending();
   }finally{submitLockRef.current=false;setSubmitting(false);}
  };
+ const usableBankAddresses=bankAddresses.filter(item=>!item.blocked&&!item.unbound);
+ const selectedBankAddress=usableBankAddresses.find(item=>item.id===bankSelectedId)??usableBankAddresses[0]??null;
+ const bankBalance=account?.balances?.USDT?.free==null?null:Number(account.balances.USDT.free);
+ const bankBalanceVerified=bankBalance!==null&&Number.isFinite(bankBalance)&&bankBalance>=0;
+ const bankAmountValid=bankAmount.trim()!==""&&Number.isFinite(Number(bankAmount))&&Number(bankAmount)>0;
+ const bankPendingStorageKey=account?.uid?"btcbox.withdraw.bank.pending.v1."+account.uid:"";
+ const clearBankPending=()=>{if(bankPendingStorageKey){try{window.localStorage.removeItem(bankPendingStorageKey);}catch{}}setBankPending(null);};
+ const bankCanSubmit=!!config?.actions_enabled&&!!selectedBankAddress&&!bankPending&&bankBalanceVerified&&bankAmountValid&&Number(bankAmount)<=Number(bankBalance)+1e-12&&!!bankFundPassword.trim()&&(!account?.twofa_enabled||/^\d{6}$/.test(bankTwofaCode))&&!bankSubmitting;
+ const submitBank=async(event:FormEvent<HTMLFormElement>)=>{
+  event.preventDefault();
+  if(!bankCanSubmit||!selectedBankAddress||bankSubmitting)return;
+  setBankSubmitting(true);setBankError("");setBankMessage("");
+  let intent=bankPending;
+  if(!intent){
+   let requestId:string;
+   try{requestId=window.crypto.randomUUID();}catch{setBankError(t("Account data is temporarily unavailable."));setBankSubmitting(false);return;}
+   intent={version:1,request_id:requestId,bank_address_id:selectedBankAddress.id,amount:bankAmount.trim(),created_at:Date.now()};
+   if(!bankPendingStorageKey){setBankError(t("Sign in to continue"));setBankSubmitting(false);return;}
+   try{window.localStorage.setItem(bankPendingStorageKey,JSON.stringify(intent));}catch{setBankError(t("Account data is temporarily unavailable."));setBankSubmitting(false);return;}
+   setBankPending(intent);
+  }
+  if(intent.bank_address_id!==selectedBankAddress.id){setBankError("The saved bank account has changed. Contact support before trying again.");setBankSubmitting(false);return;}
+  let accepted=false;
+  try{
+   const result=await submitBankWithdrawal({request_id:intent.request_id,bank_address_id:intent.bank_address_id,amount:intent.amount,fund_password:bankFundPassword,...(account?.twofa_enabled?{twofa_code:bankTwofaCode}:{})});
+   accepted=true;
+   clearBankPending();setBankAmount("");setBankFundPassword("");setBankTwofaCode("");
+   setBankMessage(result.duplicate?t("This bank withdrawal request was already received and confirmed."):t("Bank withdrawal request submitted. Staff will review it and complete the bank payout manually."));
+   try{setAccount(await getAccount());}catch{}
+   setReload(value=>value+1);
+  }catch(reason){
+   setBankError(reason instanceof ApiError?reason.message:t("Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying."));
+   if(!accepted&&reason instanceof ApiError&&reason.status>=400&&reason.status<500&&reason.status!==409)clearBankPending();
+  }finally{setBankSubmitting(false);}
+ };
  const loadMoreHistory=async()=>{
   if(!historyHasMore||!historyCursor||historyLoading)return;
   setHistoryLoading(true);setHistoryError("");
@@ -1864,6 +1912,27 @@ export function WithdrawPage(){
      <Button type="submit" className="min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto" disabled={!canSubmit}>{submitting?t("Submitting…"):pendingIntent?t("Retry same request"):t("Submit withdrawal")}</Button>
      {pendingIntent?<p className="break-all text-xs text-brand-text-muted">{t("Withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.")}</p>:null}
     </form>}
+   </CardContent></Card>
+) : null}
+
+   {config?.actions_enabled ? (
+<Card className="relative overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]"><span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-accent"/><CardHeader className="border-b border-brand-border bg-brand-surface"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><Landmark className="h-5 w-5"/></span><div className="min-w-0"><CardTitle>{t("Bank card withdrawal")}</CardTitle><CardDescription>{t("Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.")}</CardDescription></div></div></CardHeader><CardContent className="p-4 sm:p-6">
+    {!selectedBankAddress?<div className="rounded-xl border border-dashed border-brand-border p-5 text-sm text-brand-text-muted"><p>{t("No saved bank account.")}</p><Link to="/address-book" className="mt-2 inline-flex min-h-10 items-center font-medium text-brand-accent hover:underline">{t("Add bank account")}</Link></div>
+    :<form aria-busy={bankSubmitting} className="space-y-4" onSubmit={submitBank}>
+      <label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Bank account")}</span>
+       <select value={selectedBankAddress.id} disabled={!!bankPending||bankSubmitting} onChange={event=>{setBankSelectedId(event.target.value);setBankAmount("");setBankError("");}} className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-sm text-brand-text">
+        {usableBankAddresses.map(item=><option key={item.id} value={item.id}>{item.bank_name} · {item.account_holder} · {item.iban?("IBAN ••••"+item.iban.slice(-4)):("••••"+String(item.account_number||"").slice(-4))}</option>)}
+       </select>
+      </label>
+      <div className="rounded-xl border border-brand-border bg-brand-surface-2/50 p-4 text-sm"><div className="grid grid-cols-2 gap-3"><div><p className="text-xs text-brand-text-muted">{t("Available")}</p><p className="mt-1 tabular-nums">{bankBalanceVerified&&bankBalance!==null?bankBalance.toLocaleString(localeTags[language],{maximumFractionDigits:10}):"—"} USDT</p></div><div><p className="text-xs text-brand-text-muted">{t("Bank payout fee")}</p><p className="mt-1 tabular-nums">0 USDT</p></div></div></div>
+      <label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Amount")} (USDT)</span><input inputMode="decimal" value={bankAmount} disabled={!!bankPending||bankSubmitting||!selectedBankAddress||!bankBalanceVerified} onChange={event=>setBankAmount(event.target.value)} placeholder="0.00" className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15"/></label>
+      <label className="block space-y-1.5 text-sm"><span className="text-brand-text-secondary">{t("Fund password")}</span><input type="password" autoComplete="current-password" value={bankFundPassword} disabled={bankSubmitting} onChange={event=>setBankFundPassword(event.target.value)} className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15" required/></label>
+      {account?.twofa_enabled?<label className="block space-y-1.5 text-sm"><span className="text-brand-text-secondary">{t("Two-factor code")}</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={bankTwofaCode} disabled={bankSubmitting} onChange={event=>setBankTwofaCode(event.target.value.replace(/\D/g,"").slice(0,6))} className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15" required/></label>:null}
+      {bankError?<p role="alert" className="text-sm text-brand-danger">{bankError}</p>:null}
+      {bankMessage?<p role="status" className="text-sm text-brand-success">{bankMessage}</p>:null}
+      <Button type="submit" className="min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto" disabled={!bankCanSubmit}>{bankSubmitting?t("Submitting…"):bankPending?t("Retry same request"):t("Submit bank withdrawal")}</Button>
+      {bankPending?<p className="break-all text-xs text-brand-text-muted">{t("Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.")}</p>:null}
+     </form>}
    </CardContent></Card>
 ) : null}
 
