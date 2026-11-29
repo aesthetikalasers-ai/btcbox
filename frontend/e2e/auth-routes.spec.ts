@@ -143,6 +143,22 @@ test("Google sign-in button is shown when the public auth config enables Google"
   await expect(page.getByRole("button", { name: "Sign in with email" })).toHaveCount(0);
 });
 
+test("auth client config failure disables provider sign-in actions", async ({ page }) => {
+  await page.route("**/api/auth-client-config", route => route.fulfill({
+    status: 503,
+    contentType: "application/json",
+    body: JSON.stringify({ ok: false, msg: "Auth config is temporarily unavailable." }),
+  }));
+
+  await page.goto("/login");
+
+  await expect(page.getByRole("alert")).toContainText("Auth config is temporarily unavailable.");
+  await expect(page.getByRole("button", { name: "Google" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Wallet" })).toBeDisabled();
+  await expect(page.getByText("Google sign-in is temporarily unavailable.")).toBeVisible();
+  await expect(page.getByText("Wallet sign-in is temporarily unavailable.")).toBeVisible();
+});
+
 test("wallet sign-in failures remain visible and never create a BTCBOX session without a wallet provider", async ({ page }) => {
   const btcboxSessionExchanges: string[] = [];
   page.on("request", request => {
@@ -244,10 +260,38 @@ test("email registration uses Supabase confirmation and does not bypass BTCBOX p
 });
 
 test("confirmed email registration exchanges the Supabase identity and provisions the BTCBOX account", async ({ page }) => {
-  let exchangeCalls = 0;
+  let signupEmail = "";
+  let confirmationRedirect = "";
+  let pkceTokenRequests = 0;
+  let supabaseLoginCalls = 0;
   let exchangedAccessToken = "";
   let directRegistrationCalls = 0;
+  let accountReady = false;
+
+  await page.route("**/auth/v1/signup**", async route => {
+    const requestUrl = new URL(route.request().url());
+    signupEmail = String(route.request().postDataJSON()?.email || "");
+    confirmationRedirect = requestUrl.searchParams.get("redirect_to") || "";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "e2e-email-user",
+        aud: "authenticated",
+        role: "authenticated",
+        email: signupEmail,
+        email_confirmed_at: null,
+        app_metadata: { provider: "email", providers: ["email"] },
+        user_metadata: {},
+        identities: [{ provider: "email" }],
+        created_at: "2026-11-23T00:00:00.000Z",
+        updated_at: "2026-11-23T00:00:00.000Z",
+        confirmation_sent_at: "2026-11-23T00:00:00.000Z",
+      }),
+    });
+  });
   await page.route("**/auth/v1/token**", async route => {
+    pkceTokenRequests += 1;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -269,10 +313,9 @@ test("confirmed email registration exchanges the Supabase identity and provision
       }),
     });
   });
-  let accountReady = false;
   await page.route("**/api/supabase-login", async route => {
-    exchangeCalls += 1;
-    exchangedAccessToken = String(route.request().postDataJSON()?.access_token || "");
+    supabaseLoginCalls += 1;
+    exchangedAccessToken = String(route.request().postDataJSON()?.supabase_access_token || "");
     accountReady = true;
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
   });
@@ -284,17 +327,72 @@ test("confirmed email registration exchanges the Supabase identity and provision
     ? route.fulfill({ status: 200, json: authenticatedAccountFixture })
     : route.fulfill({ status: 401, json: { ok: false, need_login: true } }));
 
-  await page.addInitScript(() => localStorage.setItem("sb-btcbox-e2e-auth-token-code-verifier", "e2e-pkce-code-verifier"));
+  await page.goto("/register");
+  await page.getByLabel("Email", { exact: true }).fill("new-user@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("StrongPassphrase123");
+  await page.getByLabel("Confirm password", { exact: true }).fill("StrongPassphrase123");
+  await page.getByRole("button", { name: "Create account with email" }).click();
+
+  await expect(page.getByText("Registration received. Please check your email and confirm your address before signing in.")).toBeVisible();
+  expect(signupEmail).toBe("new-user@example.invalid");
+  expect(confirmationRedirect).toMatch(/\/auth\/react-callback\?intent=register$/);
+  expect(directRegistrationCalls).toBe(0);
+
+  // A real signup creates the PKCE verifier in Supabase storage. Reuse it on
+  // the confirmation callback instead of injecting an unverified storage shape.
   await page.goto("/auth/react-callback?intent=register&code=e2e-confirmed-email-code");
+  await expect.poll(() => pkceTokenRequests).toBe(1);
+  await expect.poll(() => supabaseLoginCalls).toBe(1);
+  expect(exchangedAccessToken).toBe("e2e-confirmed-email-access-token");
   await expect(page).toHaveURL(/\/me$/);
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
-  await expect.poll(() => exchangeCalls).toBe(1);
-  expect(exchangedAccessToken).toBe("e2e-confirmed-email-access-token");
   expect(directRegistrationCalls).toBe(0);
 });
 
+test("auto-confirmed email registration does not report success when BTCBOX provisioning fails", async ({ page }) => {
+  let supabaseLoginCalls = 0;
+  await page.route("**/auth/v1/signup**", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      access_token: "e2e-auto-confirmed-access-token",
+      token_type: "bearer",
+      expires_in: 3600,
+      refresh_token: "e2e-auto-confirmed-refresh-token",
+      user: {
+        id: "22222222-2222-4222-8222-222222222222",
+        aud: "authenticated",
+        role: "authenticated",
+        email: "auto-confirmed@example.invalid",
+        email_confirmed_at: "2026-11-23T00:00:00.000Z",
+        app_metadata: { provider: "email", providers: ["email"] },
+        user_metadata: {},
+        identities: [{ provider: "email" }],
+      },
+    }),
+  }));
+  await page.route("**/api/supabase-login", async route => {
+    supabaseLoginCalls += 1;
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: false, code: "AUTH_PROVISIONING_UNAVAILABLE", msg: "BTCBOX account provisioning is temporarily unavailable." }),
+    });
+  });
+
+  await page.goto("/register");
+  await page.getByLabel("Email", { exact: true }).fill("auto-confirmed@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("StrongPassphrase123");
+  await page.getByLabel("Confirm password", { exact: true }).fill("StrongPassphrase123");
+  await page.getByRole("button", { name: "Create account with email" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("BTCBOX account provisioning is temporarily unavailable.");
+  await expect(page.getByText("Your BTCBOX account is ready.", { exact: false })).toHaveCount(0);
+  expect(supabaseLoginCalls).toBe(1);
+});
+
 test("email signup explains Supabase confirmation rate limits without weakening protection", async ({ page }) => {
-  await page.route("**/auth/v1/signup", route => route.fulfill({
+  await page.route("**/auth/v1/signup**", route => route.fulfill({
     status: 429,
     contentType: "application/json",
     body: JSON.stringify({
@@ -444,22 +542,66 @@ const authenticatedAccountFixture = {
   twofa_enabled: false,
 };
 
+test("valid BTCBOX session cookie restores the account when Supabase Auth config is unavailable", async ({ page }) => {
+  await page.context().addCookies([{
+    name: "session_token",
+    value: "e2e-server-session-cookie",
+    url: "http://127.0.0.1:4173",
+    httpOnly: true,
+    sameSite: "Lax",
+  }]);
+  let accountCookie = "";
+  await page.route("**/api/auth-client-config", route => route.fulfill({
+    status: 503,
+    contentType: "application/json",
+    body: JSON.stringify({ ok: false, msg: "Auth config is temporarily unavailable." }),
+  }));
+  await page.route("**/api/account", async route => {
+    accountCookie = route.request().headers()["cookie"] || "";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(authenticatedAccountFixture),
+    });
+  });
+
+  await page.goto("/me");
+
+  await expect(page.getByRole("heading", { name: "My account", exact: true })).toBeVisible();
+  await expect(page.getByText("qa_user", { exact: true })).toBeVisible();
+  expect(accountCookie).toContain("session_token=e2e-server-session-cookie");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("account page waits for session restoration before showing sign-in", async ({ page }) => {
+  await page.context().addCookies([{
+    name: "session_token",
+    value: "e2e-server-session-cookie",
+    url: "http://127.0.0.1:4173",
+    httpOnly: true,
+    sameSite: "Lax",
+  }]);
   let releaseConfig!: () => void;
+  let releaseAccount!: () => void;
   const configReady = new Promise<void>(resolve => { releaseConfig = resolve; });
+  const accountReady = new Promise<void>(resolve => { releaseAccount = resolve; });
   await page.route("**/api/auth-client-config", async route => {
     await configReady;
     await route.fulfill({ status: 200, json: { ok: true, supabase_url: "https://btcbox-e2e.invalid", publishable_key: "e2e-anon-key-not-valid-for-production", google_enabled: false, wallet_enabled: false } });
   });
-  await page.route("**/api/account", route => route.fulfill({ status: 200, json: authenticatedAccountFixture }));
+  await page.route("**/api/account", async route => {
+    await accountReady;
+    await route.fulfill({ status: 200, json: authenticatedAccountFixture });
+  });
   await page.goto("/me");
   await expect(page.getByText("Loading account profile…")).toBeVisible();
   await expect(page.getByText("Sign in to continue")).toHaveCount(0);
-  releaseConfig();
+  releaseAccount();
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
   await expect(page.getByText("qa_user", { exact: true })).toBeVisible();
   await expect(page.getByText("e2e-user-001", { exact: true })).toBeVisible();
   await expect(page.getByText("Sign in to your account")).toHaveCount(0);
+  releaseConfig();
 });
 
 test("authenticated My account keeps profile hierarchy concise", async ({ page }) => {
@@ -638,7 +780,7 @@ test("username login submits BTCBOX credentials to the username endpoint and sur
   await page.goto("/login");
   await page.getByLabel("Username or email").fill("qa_user");
   await page.getByLabel("Password", { exact: true }).fill("a-secure-test-password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
 
   await expect(page.getByRole("alert")).toContainText("Username or password is incorrect.");
   expect(submitted).toEqual({ username: "qa_user", password: "a-secure-test-password" });
