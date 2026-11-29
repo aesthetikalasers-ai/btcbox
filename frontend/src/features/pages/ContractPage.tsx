@@ -721,6 +721,14 @@ export function ContractPage() {
     setPrice(next.toFixed(priceDecimals));
   };
 
+  const leverageOptions = useMemo(() => {
+    const base = ([10, 20, 50, 100] as const).filter((n) => n <= maxLeverage);
+    if (maxLeverage > 0 && !base.includes(maxLeverage as (typeof base)[number])) {
+      return [...base, maxLeverage];
+    }
+    return base;
+  }, [maxLeverage]);
+
   const orderEntryCard = (
     <Card className="border-0 bg-transparent shadow-none">
       <CardHeader className="border-b border-brand-border/60 px-3 pb-2 pt-3">
@@ -774,8 +782,9 @@ export function ContractPage() {
             <div className="mb-1.5 flex items-center justify-end">
               <span className="rounded bg-brand-surface px-1.5 py-0.5 text-[10px] font-medium text-brand-text-muted">{t("Cross")}</span>
             </div>
-            <div className="grid grid-cols-4 gap-1" role="group" aria-label={t("Leverage")}>
-              {([10, 20, 50, 100] as const).map((n) => (
+            <div className="grid gap-1" role="group" aria-label={t("Leverage")} data-testid="perp-desktop-leverage-pills"
+              style={{ gridTemplateColumns: `repeat(${leverageOptions.length}, minmax(0, 1fr))` }}>
+              {leverageOptions.map((n) => (
                 <button key={n} type="button" aria-pressed={leveragePills === n} onClick={() => setLeveragePills(n)}
                   className={cn("min-h-6 rounded text-[10px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50",
                     leveragePills === n ? "bg-brand-accent/15 text-brand-accent" : "text-brand-text-muted hover:bg-brand-surface-2 hover:text-brand-text")}>{n}×</button>
@@ -847,14 +856,6 @@ export function ContractPage() {
   // `orderEntryCard` so the desktop layout stays untouched.
   // Leverage pills that this market actually supports (BTC 100×, ETH 75×, others
   // 50×). Rendered as an equal-width grid so "20×" can never be clipped on 393px.
-  const leverageOptions = useMemo(() => {
-    const base = ([10, 20, 50, 100] as const).filter((n) => n <= maxLeverage);
-    if (maxLeverage > 0 && !base.includes(maxLeverage as (typeof base)[number])) {
-      return [...base, maxLeverage];
-    }
-    return base;
-  }, [maxLeverage]);
-
   const mobileOrderEntry = (
     <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full flex-col gap-1.5 text-brand-text">
       {/* 开仓 / 平仓 胶囊切换（币安风格大胶囊） */}
