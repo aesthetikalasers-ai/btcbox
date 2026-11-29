@@ -178,9 +178,9 @@ export function ContractPage() {
   // equivalent contract quantity (margin × leverage / price) and writes it back to
   // `quantity`, keeping a single source of truth for order submission.
   const [marginInput, setMarginInput] = useState("");
-  // Countdown to the next funding settlement (mobile funding-rate row). Derived
-  // from the selected market's `next_funding_at`; falls back to a rolling 8h
-  // interval anchored to the hour so the row always shows a live countdown.
+  // Countdown to the next funding settlement. It is shown only when the
+  // backend provides an actual `next_funding_at`; the UI never invents a
+  // funding schedule or substitutes the funding-rate cap for the current rate.
   const [fundingCountdown, setFundingCountdown] = useState("");
   // Available USDT balance (free margin) for the compact mobile order form. Fetched
   // from the account endpoint so the "available" and "openable" figures track the
@@ -1189,13 +1189,16 @@ export function ContractPage() {
                     精度/视图控件在首屏即可点击，不被常驻 K 线折叠条盖住；右侧保留 12px 呼吸边距） */}
                 <div className="flex min-w-0 flex-col justify-start pr-3 pb-[68px] text-[11px] tabular-nums">
                   <p className="mb-1 text-[9px] leading-tight text-brand-text-muted">{t("Spot reference only — not the perpetual execution book.")}</p>
-                  {/* 顶部：资金费率 + 倒计时（禁止折行） */}
-                  <div className="flex items-center justify-between gap-1 whitespace-nowrap pb-1">
-                    <span className="shrink-0 text-[11px] text-brand-text-muted">{t("Funding rate cap")}</span>
-                    <span className="min-w-0 text-right">
-                      <span className="whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums text-brand-text-secondary">{fundingRateCapPct}</span>
-                      <span className="ml-1.5 whitespace-nowrap font-mono text-[11px] tabular-nums text-brand-text-muted">{fundingCountdown || "—"}</span>
-                    </span>
+                  {/* 资金费率上限与下一次结算时间分开显示，避免把上限误读为当前资金费率。 */}
+                  <div className="space-y-0.5 pb-1 text-[11px]">
+                    <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                      <span className="shrink-0 text-brand-text-muted">{t("Funding rate cap")}</span>
+                      <span className="font-mono font-semibold tabular-nums text-brand-text-secondary">{fundingRateCapPct}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                      <span className="shrink-0 text-brand-text-muted">{t("Next funding")}</span>
+                      <span className="font-mono tabular-nums text-brand-text-muted">{fundingCountdown || "—"}</span>
+                    </div>
                   </div>
 
                   {/* 表头（币安风格：币种名 + 单位分两行） */}
