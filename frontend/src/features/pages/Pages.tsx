@@ -1695,7 +1695,6 @@ export function WithdrawPage(){
       setPendingIntent(null);setPendingIntentInvalid(false);setSelectedCoin(preferredCoin);setSelectedId(eligible[0]?.id||"");
      }
     }catch{setPendingIntentInvalid(true);setError("We couldn't verify your saved withdrawal request. Check withdrawal history before trying again.");}
-   })
     const bankStorageKey="btcbox.withdraw.bank.pending.v1."+snapshot.uid;
     try{
      const rawBank=window.localStorage.getItem(bankStorageKey);
@@ -1709,6 +1708,8 @@ export function WithdrawPage(){
       setBankPending(null);setBankSelectedId(usableBank[0]?.id||"");
      }
     }catch{setBankError("We couldn't verify the saved bank withdrawal request. Check withdrawal history before trying again.");}
+   })
+)
    .catch(reason=>{
     if(reason instanceof Error&&reason.name==="AbortError")return;
     if(!controller.signal.aborted){
