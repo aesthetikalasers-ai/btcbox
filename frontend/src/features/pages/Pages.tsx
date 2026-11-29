@@ -1708,6 +1708,29 @@ export function WithdrawPage(){
   return ()=>document.removeEventListener("visibilitychange",refreshWhenVisible);
  },[]);
 
+ // Keep the withdrawal history and available balance synchronized with staff review
+ // while the user remains on this page. This refreshes read-only state only, so it
+ // never clears a partially completed withdrawal form.
+ useEffect(()=>{
+  let timer:number|undefined;
+  const refreshReviewedWithdrawal=async()=>{
+   if(document.visibilityState!=="visible")return;
+   try{
+    const snapshot=await getAccount();
+    setAccount(snapshot);
+   }catch{}
+   try{
+    const page=await getWithdrawalHistoryPage(null);
+    setHistoryRecords(page.withdrawals);
+    setHistoryCursor(page.next_cursor);
+    setHistoryHasMore(page.has_more&&!!page.next_cursor);
+    setHistoryError("");
+   }catch{}
+  };
+  timer=window.setInterval(()=>{void refreshReviewedWithdrawal();},5000);
+  return ()=>{if(timer!==undefined)window.clearInterval(timer);};
+ },[]);
+
  const usableAddresses=addresses.filter(item=>{
   if(item.blocked||item.unbound||!config)return false;
   return config.fees[item.coin]!==undefined&&config.allowed_networks[item.coin]?.includes(item.network)===true;
