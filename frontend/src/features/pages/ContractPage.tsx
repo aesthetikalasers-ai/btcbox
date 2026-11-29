@@ -847,7 +847,13 @@ export function ContractPage() {
   // `orderEntryCard` so the desktop layout stays untouched.
   // Leverage pills that this market actually supports (BTC 100×, ETH 75×, others
   // 50×). Rendered as an equal-width grid so "20×" can never be clipped on 393px.
-  const leverageOptions = useMemo(() => {\n    const base = ([10, 20, 50, 100] as const).filter((n) => n <= maxLeverage);\n    if (maxLeverage > 0 && !base.includes(maxLeverage as (typeof base)[number])) {\n      return [...base, maxLeverage];\n    }\n    return base;\n  }, [maxLeverage]);
+  const leverageOptions = useMemo(() => {
+    const base = ([10, 20, 50, 100] as const).filter((n) => n <= maxLeverage);
+    if (maxLeverage > 0 && !base.includes(maxLeverage as (typeof base)[number])) {
+      return [...base, maxLeverage];
+    }
+    return base;
+  }, [maxLeverage]);
 
   const mobileOrderEntry = (
     <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full flex-col gap-1.5 text-brand-text">
