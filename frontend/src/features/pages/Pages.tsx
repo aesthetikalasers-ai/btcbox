@@ -1712,14 +1712,11 @@ export function WithdrawPage(){
    .catch(reason=>{
     if(reason instanceof Error&&reason.name==="AbortError")return;
     if(!controller.signal.aborted){
-    setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);
-    // A signed-out visitor is not an error: show the same localized sign-in
-    // prompt as every other account page instead of a red alert carrying the
-    // server's raw English message plus a retry that can never succeed.
-    const signedOut=reason instanceof ApiError&&(reason.status===401||reason.code==="AUTH_REQUIRED");
-    setNeedsSignIn(signedOut);
-    setError(signedOut?"":t("Account data is temporarily unavailable."));
-   }
+     setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);
+     const signedOut=reason instanceof ApiError&&(reason.status===401||reason.code==="AUTH_REQUIRED");
+     setNeedsSignIn(signedOut);
+     setError(signedOut?"":t("Account data is temporarily unavailable."));
+    }
    })
    .finally(()=>{if(!controller.signal.aborted){setLoading(false);setHistoryLoading(false);}});
   return ()=>controller.abort();
