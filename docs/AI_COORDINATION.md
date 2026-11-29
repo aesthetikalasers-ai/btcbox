@@ -75,3 +75,40 @@ PR #102 只有在下列項目全部完成後才可提出合併：
 - Auth rate-limit errors (`over_email_send_rate_limit`) must be translated to a clear wait/check-inbox message. Do not disable email confirmation or raise live rate limits just to make tests pass.
 - Read-only Supabase log audit on 2026-11-23 found 7 confirmation-mail send events and 18 email-send rate-limit events (13 confirmation, 5 recovery). No Supabase settings were changed.
 - Feature branches run the full frontend/backend checks through their PR; push-triggered CI is restricted to `main` to avoid running the same suite twice for each PR commit.
+
+
+## 2026-11-29 Assets responsive acceptance follow-up
+
+### Coordination and historical refs
+- The requested ref `chore/shared-ai-coordination` was checked first; GitHub branch search returned no matching branch and fetching `docs/AI_COORDINATION.md` at that ref returned 404. The current authoritative coordination file was read from `main`, blob `0ae2655558aaf361e15ace049645ffddb48d80ac`.
+- PR #67 is CLOSED / MERGED. Exact head: `c53fa948a599b560c1319726adfb57be6828b0fa`; merge commit: `fbf301f88c5c19db94ea1546c590667a8818e842`. The requested branch `integration/btcbox-mainline-consolidation-20261108` is no longer listed. Do not describe PR #67 as Draft or attempt to reverse its merged state.
+- Latest main at the start of this run: `7d62bb388fa7fddd2b79146d32c6846f0996b553`.
+- Prior PR #146 remains open / Draft at `3967f079ba980d7eb98f90c54b1e7e69563ad8d9`, based on `d4a4b63e63fa9fe2be08bf4d6f34f219832ff7df`; it is 3 commits ahead / 10 behind current main and GitHub reports mergeable=false. Do not merge this stale candidate.
+
+### Exact PR #146 CI and failure evidence
+For PR #146 exact head `3967f079ba980d7eb98f90c54b1e7e69563ad8d9`:
+- Backend CI run `46101673076`: PASS; build, backend tests, backend/frontend integration tests, fail-closed deployment preflight, unified output checks all passed.
+- Change Guard run `46101673082`: PASS.
+- Frontend CI run `46101673088`: FAIL, job `140845286506`. Lint, locale, visual-standard, exact-decimal, production build, and Chromium installation passed; production-bundle critical SPA/responsive E2E failed.
+- Job log proves the 414px Assets Withdraw label had scrollWidth 56px and clientWidth 55px; Deposit, Convert and Earn fit. The same 414px assertion failed in the mobile fixed-width and desktop continuous-responsive projects; 68 tests passed, 2 failed. This is a real 1px text-clipping regression, not an infrastructure failure.
+- The old PR #146 branch used a flex-growing/truncating label and is now stale relative to main. Do not copy its old AssetsPage styling over the newer main fix.
+
+### Mainline root-cause fix already present
+- Main commit `7d62bb388fa7fddd2b79146d32c6846f0996b553` changes all four Assets action labels to `shrink-0 whitespace-nowrap`, preventing the Withdraw label from flex-shrinking. The current main AssetsPage retains the two-column layout below 400px and four-column layout from 400px.
+- This fixes the specific source-level flex-shrink cause identified in PR #146's exact CI log. It does not by itself constitute fresh exact-head Playwright proof.
+- For the latest main SHA, the available commit-workflow query returned no PR-triggered workflow runs; combined commit status reports Vercel success only. Do not infer GitHub Actions success from that status.
+
+### AI 2 follow-up test-only branch and PR
+- New branch `integration/btcbox-assets-hit-area-20261129` was created directly from main SHA `7d62bb388fa7fddd2b79146d32c6846f0996b553`.
+- Test-only commit: `5138d2e8fc0dc6dd6d9935e00fe919daa6bc2586`, file `frontend/e2e/responsive-visual-qa.spec.ts`.
+- The existing assertions remain: label text must fit, action links must remain inside the grid, and the layout must stay 2 columns below 400px / 4 columns from 400px. Added client/scroll width and bounding-box diagnostics plus an explicit 44px minimum link hit-area assertion. No test was removed or weakened.
+- Draft PR #148: https://github.com/avali9308-code/btcboxcdt/pull/148. It is test-only; no AssetsPage, API, SQL, route, Auth, balance, or trading-layout change is included.
+- No local npm/Playwright run was performed. Exact-head PR CI must provide the verification. The coordination-document update is a separate commit on the same branch; the final PR head must be read from GitHub after that commit.
+
+### Cross-team risks and next actions
+- Perpetual close-position replay ordering (full close / partial fill) and dedicated shared rate limiting remain API/DB-owner work; AI 2 does not edit route or SQL implementation.
+- Admin Perpetual market configuration still needs a cross-owner request_id, canonical hash, exact replay and atomic audit/upsert contract.
+- Core/Backend owner still needs to document `FINANCIAL_PERPETUAL_WORKERS_READY=0` as the fail-closed default.
+- Hosted Supabase schema parity, real staging Email/Google auth, SMTP behavior, Worker deployment/monitoring, and independent visual owner sign-off remain NOT VERIFIED.
+- Next: verify all Actions on PR #148's final exact head, especially production-bundle fixed-width and continuous responsive tests and the 44px hit-area assertion; inspect route tests and screenshots; keep PR #148 Draft pending owner review and all release gates.
+- No PR merge, production deployment, Vercel mutation, hosted Supabase write/DDL/RLS/Auth/flag change, database reset, real financial operation, real user/session inspection, or locked Spot trading-page layout change was performed.
