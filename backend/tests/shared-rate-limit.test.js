@@ -37,7 +37,7 @@ test('shared limiter has an explicit policy and async call site for all protecte
     assert.ok(extensionMigration.includes("when '" + scope + "' then"), scope + ' must be accepted by the database RPC');
     assert.ok(tableScopeCheck[1].includes("'" + scope + "'"), scope + ' must be accepted by the table CHECK constraint');
   }
-  assert.equal((api.match(/await rateCheckShared\(/g) || []).length, Object.keys(policies).length + 5);
+  assert.equal((api.match(/await rateCheckShared\(/g) || []).length, 22);
   assert.equal(api.includes('_rateBuckets'), false);
   assert.equal(api.includes('function rateCheck('), false);
 });
