@@ -1107,7 +1107,6 @@
   "Orders and history": "Orders and history",
   "Funding rate cap": "Funding rate cap",
   "Next funding": "Next funding",
-  "Next funding": "Next funding",
   "Max leverage": "Max leverage",
   "Sign in now": "Sign in now",
   "Checking": "Checking",
@@ -1911,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.",
   "Technical details": "Technical details",
   "Request reference": "Request reference",
-  "Reference depth": "Reference depth"
+  "Reference depth": "Reference depth",
+  "This bank withdrawal request was already received and confirmed.": "This bank withdrawal request was already received and confirmed.",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.",
+  "Bank card withdrawal": "Bank card withdrawal",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.",
+  "No saved bank account.": "No saved bank account.",
+  "Add bank account": "Add bank account",
+  "Bank payout fee": "Bank payout fee",
+  "Submit bank withdrawal": "Submit bank withdrawal",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry."
 }

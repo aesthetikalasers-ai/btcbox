@@ -1106,6 +1106,7 @@
   "Min": "Tối thiểu",
   "Orders and history": "Lệnh và lịch sử",
   "Funding rate cap": "Mức trần lãi suất tài trợ",
+  "Next funding": "Kỳ thanh toán funding tiếp theo",
   "Max leverage": "Đòn bẩy tối đa",
   "Sign in now": "Đăng nhập ngay",
   "Checking": "Đang kiểm tra",
@@ -1909,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "Không thể xác nhận lệnh đã được chấp nhận hay chưa. Hãy kiểm tra «Lệnh mở» và «Vị thế» trước khi gửi lệnh mới.",
   "Technical details": "Thông tin kỹ thuật",
   "Request reference": "Mã tham chiếu yêu cầu",
-  "Reference depth": "Độ sâu tham chiếu"
+  "Reference depth": "Độ sâu tham chiếu",
+  "This bank withdrawal request was already received and confirmed.": "Yêu cầu rút tiền qua ngân hàng này đã được tiếp nhận và xác nhận.",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "Yêu cầu rút tiền qua ngân hàng đã được gửi. Nhân viên sẽ xem xét và thực hiện thanh toán ngân hàng thủ công.",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "Kết quả yêu cầu rút tiền qua ngân hàng chưa được xác nhận. Hãy giữ nguyên ID yêu cầu và kiểm tra lịch sử rút tiền trước khi thử lại.",
+  "Bank card withdrawal": "Rút tiền về tài khoản ngân hàng",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "Rút USDT về tài khoản ngân hàng đã lưu. Quy trình này không sử dụng chuyển khoản blockchain; nhân viên sẽ thực hiện thanh toán ngân hàng thủ công sau khi được phê duyệt.",
+  "No saved bank account.": "Chưa có tài khoản ngân hàng đã lưu.",
+  "Add bank account": "Thêm tài khoản ngân hàng",
+  "Bank payout fee": "Phí thanh toán ngân hàng",
+  "Submit bank withdrawal": "Gửi yêu cầu rút tiền qua ngân hàng",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "Trạng thái yêu cầu rút tiền qua ngân hàng đang được xác nhận. Hãy nhập lại mật khẩu quỹ và mã 2FA nếu đã bật, sau đó thử lại."
 }

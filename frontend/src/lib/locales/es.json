@@ -1106,6 +1106,7 @@
   "Min": "Mín",
   "Orders and history": "Órdenes e historial",
   "Funding rate cap": "Tope de tasa de financiación",
+  "Next funding": "Próxima liquidación de financiación",
   "Max leverage": "Apalancamiento máximo",
   "Sign in now": "Iniciar sesión ahora",
   "Checking": "Comprobando",
@@ -1909,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "No pudimos confirmar si la orden fue aceptada. Revisa «Órdenes abiertas» y «Posiciones» antes de enviar otra.",
   "Technical details": "Detalles técnicos",
   "Request reference": "Referencia de la solicitud",
-  "Reference depth": "Profundidad de referencia"
+  "Reference depth": "Profundidad de referencia",
+  "This bank withdrawal request was already received and confirmed.": "Esta solicitud de retiro bancario ya fue recibida y confirmada.",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "Solicitud de retiro bancario enviada. El personal la revisará y completará manualmente el pago bancario.",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "El resultado del retiro bancario no está confirmado. Conserva el mismo ID de solicitud y consulta el historial de retiros antes de volver a intentarlo.",
+  "Bank card withdrawal": "Retiro a cuenta bancaria",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "Retira USDT a una cuenta bancaria guardada. No se utiliza una transferencia blockchain; el personal realizará manualmente el pago bancario después de la aprobación.",
+  "No saved bank account.": "No hay cuentas bancarias guardadas.",
+  "Add bank account": "Añadir cuenta bancaria",
+  "Bank payout fee": "Comisión de pago bancario",
+  "Submit bank withdrawal": "Enviar solicitud de retiro bancario",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "Se está confirmando el estado del retiro bancario. Vuelve a introducir tu contraseña de fondos y, si está habilitado, el código 2FA; después, inténtalo de nuevo."
 }
