@@ -239,3 +239,46 @@ Fail-closed worker readiness:
 - `perpetualEngineEnabled()` at `api-core.js:464-470` requires engine enabled, `FINANCIAL_PERPETUAL_WORKERS_READY === '1'`, and `financialWritesEnabled()`.
 - Current `backend/.env.example` still omits `FINANCIAL_PERPETUAL_WORKERS_READY=0`. Core/Backend owner should add the default-off example and keep the runtime gate closed until the worker supervisor is actually deployed and monitored.
 - No hosted Supabase schema parity, live Email/Google staging authentication, actual worker deployment/monitoring, or live financial execution was verified.
+
+
+## 2026-11-30 final PR #148 exact-head verification (11:17 +07:00)
+
+### Authority and refs
+- Checked `chore/shared-ai-coordination` first; GitHub returned 404 for the ref. The latest available coordination rules were read from `main`, `docs/AI_COORDINATION.md`, blob `0ae2655558aaf361e15ace049645ffddb48d80ac`. Ownership remains AI 1 Core/backend, AI 2 Web App/Admin, AI 3 architecture/API contract/integration; route implementation remains outside AI 2 ownership.
+- PR #67 is CLOSED / MERGED, exact head `c53fa948a599b560c1319726adfb57be6828b0fa`, merge commit `fbf301f88c5c19db94ea1546c590667a8818e842`. Its exact-head Backend `42498936887`, PostgreSQL Schema `42498936856`, and Frontend `42498936859` runs were recorded as PASS. Do not describe #67 as Draft or attempt to reverse the merge.
+- `integration/btcbox-mainline-consolidation-20261108` is absent from the branch search; do not recreate it.
+- Current main/base: `9bca99dc449b5adb62ff312b783c77442c40f853`.
+- Current PR #148 branch/head: `integration/btcbox-assets-hit-area-20261129` / `8a9495065eaa5e141faf9b7f8e4000d371465b6f`. Compare against main: 8 ahead / 0 behind. The exact diff is 10 files: coordination doc, responsive E2E spec, and eight locale dictionaries. No runtime UI component, API route, SQL, Auth, balance, payout logic, or Spot trading-page layout changed. PR #148 remains OPEN / Draft / unmerged; review submissions and inline review threads are both empty.
+
+### Exact-head PR #148 GitHub Actions
+For exact head `8a9495065eaa5e141faf9b7f8e4000d371465b6f`:
+- Frontend CI run `46351813213`: PASS, job `141626852982`. Lint, locale validation, UI visual-standard check, exact-decimal check, production build, Chromium installation, production-bundle critical SPA route/responsive Playwright, and screenshot upload all completed successfully.
+- Change Guard run `46351813258`: PASS, job `141626852928`.
+- Backend CI run `46351813229`: FAIL, job `141626853015`. Backend test step failed; the backend/frontend integration tests, fail-closed deployment preflight, and unified-output checks were skipped.
+- Backend job summary: 783 tests, 780 passed, 3 failed.
+  1. `backend/tests/bank-withdrawal-manual-payout.test.js`: module fails because it calls global `test()` but imports only assert/fs/path and does not import `test` from `node:test`. Current main source blob: `0ee6638975a7f8f783dc39b1d241992282779431`. Core/Backend owner should add the missing test-runner import; do not alter payout behavior.
+  2. `backend/tests/shared-rate-limit.test.js:31-40`: the test asserts exactly 21 `await rateCheckShared(` call sites, but current source count is 22 (`22 !== 21`). Test blob: `b24dc7348f202710c0d18e1ed5a597c2c3f9a536`. Core/Backend owner should reconcile the explicit inventory/count with the current protected routes while retaining every per-scope policy and fail-closed assertion; do not delete a limiter call to satisfy the count.
+  3. `backend/tests/withdrawal-manual-payout.test.js:64`: source test expects one contiguous comment sentence. Current `Pages.tsx` source blob `47b51b9f5ea0d857225aff4c0d7ec144a306de5c` wraps that comment across lines; the assertion fails even though the successful-POST explanation remains in the comment. Test blob: `0f23fea89032ec48c3a3d76e8431b202d18eac7d`. Core/Backend owner should normalize whitespace or use a whitespace-tolerant assertion; do not change the customer withdrawal flow for a comment-format assertion.
+- No PostgreSQL Schema CI run was returned for this exact PR head. Do not infer schema parity from Frontend/Backend CI.
+- Frontend Playwright and screenshot upload are technical evidence only; no independent visual owner acceptance is recorded.
+
+### Current main exact-head Actions
+For main SHA `9bca99dc449b5adb62ff312b783c77442c40f853`, the previously recorded push/scheduled runs were rechecked by job lookup:
+- Backend CI `46320790655`, job `141528201102`: FAIL.
+- Change Guard `46320790593`, job `141528201284`: PASS.
+- Scheduled mirror sync `46347640833`, job `141613595858`: PASS; this is not a product acceptance workflow.
+- No Frontend CI or PostgreSQL Schema CI run is recorded for this exact main SHA. The commit-workflow query (which returns PR-triggered runs only) returned no runs for main; do not claim a full main CI pass.
+
+### Cross-team contracts and release blockers carried forward
+- Perpetual close-position route still reads mutable position and returns `NO_POSITION` before SQL replay; partial-fill retry can derive a changed quantity, and this route has no dedicated `rateCheckShared` close scope. SQL `0041` does lock by user/client_order_id and compares original payload including `reduce_only` / `close_position`, but does not fix API pre-read ordering. Core/API/DB owner: stable close-intent replay before mutable position read (or one atomic close-intent RPC), preserve original intent/hash, add fail-closed shared close limiter, and test full-close, partial-fill, and concurrent retries.
+- Admin Perpetual market save remains permission-gated and hardcodes `paused`, but UI/API do not carry persisted `request_id`/canonical hash/exact replay; backend audit/save/flush precedes REST upsert rather than atomic audit+upsert. Admin UI/API/DB owners must define the shared contract; AI 2 must not add a frontend-only field.
+- `perpetualEngineEnabled()` requires engine enabled, `FINANCIAL_PERPETUAL_WORKERS_READY=1`, and financial writes. `backend/.env.example` still lacks `FINANCIAL_PERPETUAL_WORKERS_READY=0`; Core/Backend owner should add the default-off example and preflight coverage.
+- Hosted Supabase schema parity, real staging Email/Google auth and SMTP behavior, actual Worker deployment/monitoring, and independent visual owner sign-off remain NOT VERIFIED.
+- Release state: NOT READY. Keep PR #148 Draft until the Core/Backend CI failures are fixed on a new exact main/PR head, required schema checks are green, all owner reviews and visual acceptance are complete, and the documented release gates are satisfied.
+- No PR merge, production deployment, Vercel mutation, hosted Supabase DDL/DML/RLS/Auth/flag change, database reset, real financial operation, real user/session inspection, or locked Spot trading-page layout change was performed.
+
+### Next actions
+1. Core/Backend owner fixes the three exact failing backend tests above without weakening rate-limit or payout safety; rerun Backend CI on the resulting exact SHA.
+2. AI 2 keeps PR #148 Draft and rechecks the branch against the next main head after the backend owner repair; do not merge.
+3. Re-run/verify Frontend and Change Guard on the final exact PR head and obtain any required PostgreSQL Schema CI.
+4. Obtain owner visual sign-off and keep hosted schema/auth/worker/live-financial claims marked NOT VERIFIED until independently evidenced.
