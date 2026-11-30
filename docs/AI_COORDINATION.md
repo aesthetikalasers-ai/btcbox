@@ -200,3 +200,42 @@ Backend job `141528201102` ran 783 tests: 780 passed, 3 failed. The job log give
 - Files changed by the refreshed tree: `frontend/e2e/responsive-visual-qa.spec.ts`, eight locale JSON dictionaries, and `docs/AI_COORDINATION.md`. No application source component, backend route, SQL migration, or production configuration changed.
 - Pre-CI structural validation of the eight locale blobs: each JSON parses; each has exactly 1,922 unique keys; all eight key sets match; all ten bank-withdrawal strings and `Next funding` exist in every dictionary; no duplicate keys remain. This is a source-level validation, not a substitute for the repository CI.
 - Exact-head Actions for `e1d5a59e02c72217d3b1a2fe6df8bb5bda3b701f` were started as PR runs: Frontend `46350939252`, Backend `46350939924`, Change Guard `46350939288`. Their initial status was IN_PROGRESS; no result is claimed until completed.
+
+
+## 2026-11-30 exact-head acceptance result and refreshed API/SQL evidence
+
+### PR #148 current code/test head
+- Exact code/test head verified: `e086c52301a17b70aeb4e1e6c5b4644a4e900e28`; latest main `9bca99dc449b5adb62ff312b783c77442c40f853`.
+- The PR base ref was explicitly refreshed to current `main` after detecting stale PR base metadata (`7d62bb...`). Raw PR files now match the current-main compare: exactly 10 files (coordination doc, responsive E2E spec, and eight locale dictionaries); no backend implementation or backend test file is in the current diff. Compare is 7 ahead / 0 behind; GitHub reports mergeable=true. PR #148 remains OPEN / Draft / unmerged and has no submitted reviews.
+- Exact-head Actions for `e086c52301a17b70aeb4e1e6c5b4644a4e900e28`:
+  - Frontend CI `46351029395`: PASS, job `141624346833`.
+  - Backend CI `46351029407`: FAIL, job `141624346959`.
+  - Change Guard `46351029390`: PASS, job `141624346971`.
+  - No PostgreSQL Schema CI run was returned for this exact head.
+- Frontend job passed lint, all locale dictionaries, visual-standard checks, exact-decimal tests, production build, Chromium install, production-bundle route/responsive Playwright, and screenshot upload. Playwright reported **70 passed**. The UI-standard check reported 36 routes and 42 viewport checks. Fixed-width route/responsive tests passed in mobile and desktop Chromium; dense continuous sweeps passed in desktop Chromium, while mobile continuous-sweep cases are intentionally skipped (the spec comment states independent touch-device coverage is supplied by the fixed-width mobile suite). This is automated technical evidence only; it is not independent visual owner sign-off.
+- The locale correction removed the duplicate `Next funding` keys in en/zh-CN, filled the five missing translations, and registered all 10 bank-withdrawal UI strings across en/ja/zh-CN/es/pt/it/de/vi. The exact-head `check:i18n` step is now PASS.
+- Backend CI repeats the same 3 Core/Backend-owned failures (780 passed / 3 failed): missing `node:test` import at `backend/tests/bank-withdrawal-manual-payout.test.js:11`; expected 21 vs actual 22 shared-limiter call sites at `backend/tests/shared-rate-limit.test.js:31-40`; and a line-wrap-sensitive source-comment assertion at `backend/tests/withdrawal-manual-payout.test.js:64`. The backend/frontend integration tests and fail-closed preflight were skipped because the backend test step failed first. AI 2 did not edit these files.
+
+### Current-main Perpetual and Admin contract recheck
+Source blobs read from current main `9bca99dc449b5adb62ff312b783c77442c40f853`:
+- `backend/api-core.js`: `8676140b32b5589a10f9eb2416b6f3591466b6b7`.
+- `backend/supabase/sql/0041_perpetual_contract_v1.sql`: `b54d6a03a8396896421b68be483e8f2931a69502`.
+- `frontend/src/features/admin/AdminPage.tsx`: `3cc04948a182ea66fa49796b11a596023b869dd3`.
+- `frontend/src/lib/api.ts`: `4e1cabbf219dd35a959d3be933031cb182cbdd7b`.
+- `backend/.env.example`: `18292ce49bb3a11e3e3e855b5744348ab9f082dd`.
+
+Perpetual close-position:
+- Current API route is `backend/api-core.js:3801-3824`. It requires authenticated user, rejects frozen accounts, requires `perpetualEngineEnabled()`, validates symbol/client_order_id, and reads the position with a `user_id=eq.<user.uid>` filter.
+- It still returns `NO_POSITION` at line 3810 before calling `perp_submit_order`; RPC quantity is derived from the current position at line 3817. Full-close retries can therefore be rejected before SQL replay, and partial-fill retries can send a changed quantity. No `rateCheckShared` call exists in this route.
+- SQL `0041:473-530` still correctly locks by user/client_order_id and checks duplicate payload equality including `reduce_only` and `close_position`. This does not solve the API pre-read ordering gap. Core/API/DB owner proposal remains: resolve the stable client-order replay before mutable position pre-read (or use one atomic close-intent RPC), preserve original intent/hash, and add a dedicated fail-closed shared close limiter plus full-close, partial-fill, and concurrent retry tests.
+
+Perpetual Admin market configuration:
+- Frontend permission guard remains `AdminPage.tsx:1417-1419`; save payload at lines 1450-1460 still has no `request_id`.
+- Client API `api.ts:1671-1672` accepts no request_id/hash/replay contract.
+- Backend permission map grants `system_config.write`; route rechecks it at `api-core.js:5465-5467`, hardcodes `status='paused'` at line 5487, then performs audit/save/flush before REST upsert at lines 5510-5516. This is not an atomic audit+upsert replay contract.
+- Owner proposal: Admin UI/API/DB jointly define persisted request_id, canonical payload hash, exact replay, mismatch rejection, and atomic audit+upsert. Do not add a frontend-only field.
+
+Fail-closed worker readiness:
+- `perpetualEngineEnabled()` at `api-core.js:464-470` requires engine enabled, `FINANCIAL_PERPETUAL_WORKERS_READY === '1'`, and `financialWritesEnabled()`.
+- Current `backend/.env.example` still omits `FINANCIAL_PERPETUAL_WORKERS_READY=0`. Core/Backend owner should add the default-off example and keep the runtime gate closed until the worker supervisor is actually deployed and monitored.
+- No hosted Supabase schema parity, live Email/Google staging authentication, actual worker deployment/monitoring, or live financial execution was verified.
