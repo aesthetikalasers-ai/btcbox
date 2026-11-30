@@ -1106,6 +1106,7 @@
   "Min": "Mín",
   "Orders and history": "Ordens e histórico",
   "Funding rate cap": "Teto da taxa de financiamento",
+  "Next funding": "Próxima liquidação de funding",
   "Max leverage": "Alavancagem máxima",
   "Sign in now": "Entrar agora",
   "Checking": "Verificando",
@@ -1909,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "Não foi possível confirmar se a ordem foi aceite. Verifique «Ordens abertas» e «Posições» antes de enviar outra.",
   "Technical details": "Detalhes técnicos",
   "Request reference": "Referência do pedido",
-  "Reference depth": "Profundidade de referência"
+  "Reference depth": "Profundidade de referência",
+  "This bank withdrawal request was already received and confirmed.": "Esta solicitação de saque bancário já foi recebida e confirmada.",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "Solicitação de saque bancário enviada. A equipe irá analisá-la e concluir o pagamento bancário manualmente.",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "O resultado do saque bancário ainda não foi confirmado. Mantenha o mesmo ID da solicitação e consulte o histórico de saques antes de tentar novamente.",
+  "Bank card withdrawal": "Saque para conta bancária",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "Saque USDT para uma conta bancária salva. Não é usada transferência por blockchain; a equipe concluirá o pagamento bancário manualmente após a aprovação.",
+  "No saved bank account.": "Nenhuma conta bancária salva.",
+  "Add bank account": "Adicionar conta bancária",
+  "Bank payout fee": "Tarifa de pagamento bancário",
+  "Submit bank withdrawal": "Enviar solicitação de saque bancário",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "O status do saque bancário está sendo confirmado. Informe novamente sua senha de fundos e, se estiver ativado, o código 2FA; depois, tente novamente."
 }

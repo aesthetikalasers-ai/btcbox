@@ -1106,6 +1106,7 @@
   "Min": "Min",
   "Orders and history": "Orders und Verlauf",
   "Funding rate cap": "Funding-Rate-Obergrenze",
+  "Next funding": "Nächste Funding-Abrechnung",
   "Max leverage": "Max. Hebel",
   "Sign in now": "Jetzt anmelden",
   "Checking": "Prüfe",
@@ -1909,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "Wir konnten nicht bestätigen, ob die Order angenommen wurde. Prüfen Sie „Offene Orders“ und „Positionen“, bevor Sie eine neue Order senden.",
   "Technical details": "Technische Details",
   "Request reference": "Anfrage-Referenz",
-  "Reference depth": "Referenztiefe"
+  "Reference depth": "Referenztiefe",
+  "This bank withdrawal request was already received and confirmed.": "Dieser Bankauszahlungsantrag wurde bereits empfangen und bestätigt.",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "Der Bankauszahlungsantrag wurde übermittelt. Das Team prüft ihn und führt die Bankauszahlung nach Genehmigung manuell aus.",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "Das Ergebnis der Bankauszahlung ist noch unbestätigt. Behalte dieselbe Anfrage-ID bei und prüfe den Auszahlungsverlauf, bevor du es erneut versuchst.",
+  "Bank card withdrawal": "Auszahlung auf Bankkonto",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "Zahle USDT auf ein gespeichertes Bankkonto aus. Es wird keine Blockchain-Übertragung verwendet; das Team führt die Bankauszahlung nach der Genehmigung manuell aus.",
+  "No saved bank account.": "Kein Bankkonto gespeichert.",
+  "Add bank account": "Bankkonto hinzufügen",
+  "Bank payout fee": "Gebühr für Bankauszahlung",
+  "Submit bank withdrawal": "Bankauszahlung beantragen",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "Der Status der Bankauszahlung wird bestätigt. Gib dein Fondspasswort und, falls aktiviert, deinen 2FA-Code erneut ein und versuche es dann noch einmal."
 }
