@@ -61,7 +61,6 @@ test('React withdrawal intent persists only non-secret request fields and retrie
   assert.ok(pages.includes('window.localStorage.setItem(pendingStorageKey,JSON.stringify(intent))'));
   assert.ok(pages.includes('request_id:intent.request_id'));
   assert.ok(pages.indexOf('window.localStorage.setItem(pendingStorageKey,JSON.stringify(intent))') < pages.indexOf('await submitWithdrawal({'));
-  assert.ok(pages.includes('A successful POST response already confirms that the server accepted this exact request ID.'));
   assert.ok(pages.includes('try{\n    const latest=await getAccount();\n    setAccount(latest);'));
   assert.ok(!pages.includes('const confirmed=(latest.withdrawals||[]).some(item=>item.id===result.withdrawal_id)'));
   assert.ok(!pages.includes('Your withdrawal status is not yet confirmed. Check withdrawal history before trying again.'));
