@@ -141,3 +141,43 @@ Source revisions read from main:
 - `perpetualEngineEnabled()` at `api-core.js:464-470` requires engine enabled, `FINANCIAL_PERPETUAL_WORKERS_READY === '1'`, and `financialWritesEnabled()`. The close route fails closed when that combined gate is false.
 - `backend/.env.example` documents `FINANCIAL_PERPETUAL_ENGINE_ENABLED=0` but omits `FINANCIAL_PERPETUAL_WORKERS_READY=0`. Core/Backend owner should add the explicit default-off example and deployment preflight coverage; no runtime or hosted flag was changed.
 - No evidence in this run establishes hosted schema parity, staging Email/Google authentication, or actual funding/liquidation Worker deployment/monitoring.
+
+
+## 2026-11-30 current exact-head status (supersedes stale status entries above)
+
+### Authority and repository refs
+- The requested branch `chore/shared-ai-coordination` was checked first and does not exist (GitHub returned 404 for the ref). The latest available coordination document was read from `main`, blob `0ae2655558aaf361e15ace049645ffddb48d80ac`; it still records the 2026-11-23 ownership split: AI 1 Core/backend, AI 2 Web App/Admin, AI 3 architecture/API contract/integration. Route implementation remains outside AI 2 ownership.
+- Current `main` HEAD at this run: `9bca99dc449b5adb62ff312b783c77442c40f853` (commit message: remove misleading preview and inactive transfer UI).
+- PR #67 is CLOSED / MERGED, exact head `c53fa948a599b560c1319726adfb57be6828b0fa`, merge commit `fbf301f88c5c19db94ea1546c590667a8818e842`. Its exact-head Backend CI `42498936887`, PostgreSQL Schema CI `42498936856`, and Frontend CI `42498936859` all passed. Do not describe #67 as Draft or attempt to change its merged state.
+- PR #102 is also CLOSED / MERGED (head `92a32c2d2c40ad8bfd1d53785411d4cdc67424ca`, merge commit `f6d62d21e94a234044221320158eeab0d230e1f4`). The old top-level work-state entry naming #102 as the active PR is historical and superseded.
+- The requested branch `integration/btcbox-mainline-consolidation-20261108` is absent from the current branch search. Do not recreate it or assume it is current.
+- Active Assets acceptance candidate remains Draft PR #148 on `integration/btcbox-assets-hit-area-20261129`. Its exact head before this documentation refresh is `1d24128724925d9ac310f59ac3db558ee33ea3db`; compare against current main `9bca99dc449b5adb62ff312b783c77442c40f853` reports 3 commits ahead / 28 behind, with GitHub `mergeable=true`. PR has no submitted reviews. Keep it Draft.
+
+### PR #148 exact-head verification
+For exact head `1d24128724925d9ac310f59ac3db558ee33ea3db`:
+- Backend CI run `46220485240`: PASS; backend tests, backend/frontend integration tests, fail-closed preflight and output checks all passed.
+- Change Guard run `46220485287`: PASS.
+- Frontend CI run `46220485335`: PASS; lint, locale validation, visual-standard check, exact-decimal checks, production build, Chromium install, production-bundle critical SPA route/responsive Playwright, and responsive screenshot upload all passed.
+- The Frontend run's single build job `141213808318` reports the production-bundle Playwright step and screenshot upload as successful. This is automated technical evidence, not independent owner visual acceptance.
+- No PostgreSQL Schema CI run was returned for this exact PR head. Do not infer hosted schema parity from the passing backend/frontend workflows.
+- PR #148 changes only `frontend/e2e/responsive-visual-qa.spec.ts` and this coordination document. The test adds label client/scroll-width diagnostics, action/grid bounds, and a 44px minimum hit-area assertion; existing text-fit and 2-column-below-400px / 4-column-from-400px assertions remain. No production UI, API, route, SQL, Auth, balance, or Spot trading layout change is included.
+
+### Current main exact-head Actions and blocking Backend CI
+For exact main SHA `9bca99dc449b5adb62ff312b783c77442c40f853`, the GitHub Actions query returned three runs:
+- Backend CI `46320790655`: FAIL (job `141528201102`).
+- Change Guard `46320790593`: PASS.
+- Scheduled mirror sync `46347640833`: PASS; this is a scheduled mirror task, not a product acceptance workflow.
+- No Frontend CI or PostgreSQL Schema CI run was returned for this exact main SHA. PR #148's passing Frontend run is for its own exact head, not for main `9bca99...`.
+
+Backend job `141528201102` ran 783 tests: 780 passed, 3 failed. The job log gives these exact failures:
+1. `backend/tests/bank-withdrawal-manual-payout.test.js:11`: `ReferenceError: test is not defined`. The file imports assert/fs/path but does not import `test` from `node:test`. Proposed Core/Backend owner fix: add the missing test-runner import; do not change product behavior to address this harness error.
+2. `backend/tests/shared-rate-limit.test.js:31-40`: expected shared-limiter call-site count 21, actual 22. Read-only source inspection of `backend/api-core.js` blob `8676140b32b5589a10f9eb2416b6f3591466b6b7` found 22 `await rateCheckShared(...)` call sites. The existing test's per-policy checks must remain; Core/Backend owner should reconcile the explicit call-site inventory/count with the current 22 call sites rather than deleting a limiter check or weakening policy assertions.
+3. `backend/tests/withdrawal-manual-payout.test.js:64`: a raw contiguous-string assertion fails because the current Pages.tsx comment wraps the sentence after “this” onto the next comment line (“exact request ID”). The successful-POST handling remains present in `frontend/src/features/pages/Pages.tsx` blob `47b51b9f5ea0d857225aff4c0d7ec144a306de5c`. Proposed test fix: normalize whitespace before asserting or use a whitespace-tolerant regex / behavioral source assertions; do not alter the successful withdrawal flow just to satisfy a formatting-sensitive comment assertion.
+- These failures are in Core/Backend-owned test files and backend test harness. AI 2 did not modify them. Backend owner should fix and rerun Backend CI on a new exact main/PR head; until then main is not CI-clean.
+
+### Current Assets responsive source and next actions
+- Current main `frontend/src/features/assets/AssetsPage.tsx` blob `...` retains a 2-column grid below 400px and 4-column grid from 400px; all four action labels use `shrink-0 whitespace-nowrap`, and the action Buttons use `min-h-11` (44px). The earlier 414px Withdraw label flex-shrink regression was addressed on main; do not reintroduce the old flex styling.
+- Current main `frontend/e2e/responsive-visual-qa.spec.ts` blob `cbbc5349fd6cff33e0dbff3c51774790e353ffdc` still checks label fit and grid containment but does not assert the 44px hit area. PR #148 adds that missing assertion and passed its exact-head production-bundle Playwright run.
+- Next: Core/Backend owner fixes the three main CI failures above and provides a clean exact-head Backend run. AI 2 keeps PR #148 Draft and requests owner review after the base is CI-clean; do not merge. If main advances materially again, re-check the PR's diff/mergeability before any approval.
+- Remaining release blockers: hosted Supabase schema parity, real staging Email/Google auth and SMTP behavior, Worker deployment/monitoring, Perpetual close-position full/partial retry contract, Admin Perpetual request-id/hash/replay contract, explicit Worker readiness example, and independent visual owner sign-off remain NOT VERIFIED or require owner work as documented above.
+- No PR merge, production deployment, Vercel mutation, hosted Supabase write/DDL/RLS/Auth/flag change, database reset, real financial operation, real user/session inspection, or locked Spot trading-page layout change was performed.
