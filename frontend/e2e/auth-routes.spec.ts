@@ -391,6 +391,92 @@ test("auto-confirmed email registration does not report success when BTCBOX prov
   expect(supabaseLoginCalls).toBe(1);
 });
 
+test("concurrent session exchanges wait for BTCBOX provisioning before reporting signup success", async ({ page }) => {
+  let supabaseLoginCalls = 0;
+  let accountCalls = 0;
+
+  // Seed a valid persisted Supabase session so AuthProvider starts restoring it.
+  // The first BTCBOX exchange is held open while the user submits an auto-confirmed
+  // email signup with a different identity.
+  await page.addInitScript(() => {
+    localStorage.setItem("sb-btcbox-e2e-auth-token", JSON.stringify({
+      access_token: "e2e-initial-session-access-token",
+      token_type: "bearer",
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      refresh_token: "e2e-initial-session-refresh-token",
+      user: {
+        id: "33333333-3333-4333-8333-333333333333",
+        aud: "authenticated",
+        role: "authenticated",
+        email: "existing-session@example.invalid",
+        email_confirmed_at: "2026-11-23T00:00:00.000Z",
+        app_metadata: { provider: "email", providers: ["email"] },
+        user_metadata: {},
+        identities: [{ provider: "email" }],
+      },
+    }));
+  });
+
+  await page.route("**/api/account", async route => {
+    accountCalls += 1;
+    if (accountCalls === 1) {
+      await route.fulfill({ status: 401, json: { ok: false, need_login: true } });
+      return;
+    }
+    await route.fulfill({
+      status: 503,
+      json: { ok: false, code: "ACCOUNT_TEMPORARILY_UNAVAILABLE", msg: "BTCBOX account restoration is temporarily unavailable." },
+    });
+  });
+
+  await page.route("**/api/supabase-login", async route => {
+    supabaseLoginCalls += 1;
+    if (supabaseLoginCalls === 1) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+    await route.fulfill({
+      status: 503,
+      json: { ok: false, code: "AUTH_PROVISIONING_UNAVAILABLE", msg: "BTCBOX account provisioning is temporarily unavailable." },
+    });
+  });
+
+  await page.route("**/auth/v1/signup**", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      access_token: "e2e-new-signup-access-token",
+      token_type: "bearer",
+      expires_in: 3600,
+      refresh_token: "e2e-new-signup-refresh-token",
+      user: {
+        id: "44444444-4444-4444-8444-444444444444",
+        aud: "authenticated",
+        role: "authenticated",
+        email: "new-concurrent@example.invalid",
+        email_confirmed_at: "2026-11-23T00:00:00.000Z",
+        app_metadata: { provider: "email", providers: ["email"] },
+        user_metadata: {},
+        identities: [{ provider: "email" }],
+      },
+    }),
+  }));
+
+  await page.goto("/register");
+  await expect.poll(() => supabaseLoginCalls).toBe(1);
+
+  await page.getByLabel("Email", { exact: true }).fill("new-concurrent@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("StrongPassphrase123");
+  await page.getByLabel("Confirm password", { exact: true }).fill("StrongPassphrase123");
+  await page.getByRole("button", { name: "Create account with email" }).click();
+
+  await expect.poll(() => supabaseLoginCalls).toBe(2);
+  await expect(page.getByRole("alert")).toContainText("BTCBOX account provisioning is temporarily unavailable.");
+  await expect(page.getByText("Your BTCBOX account is ready.", { exact: false })).toHaveCount(0);
+});
+
 test("email signup explains Supabase confirmation rate limits without weakening protection", async ({ page }) => {
   await page.route("**/auth/v1/signup**", route => route.fulfill({
     status: 429,
