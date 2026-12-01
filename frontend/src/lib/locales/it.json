@@ -1106,6 +1106,7 @@
   "Min": "Min",
   "Orders and history": "Ordini e cronologia",
   "Funding rate cap": "Limite del tasso di finanziamento",
+  "Next funding": "Prossima liquidazione del funding",
   "Max leverage": "Leva massima",
   "Sign in now": "Accedi ora",
   "Checking": "Verifica",
@@ -1909,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "Non è stato possibile confermare se l'ordine è stato accettato. Controlla «Ordini aperti» e «Posizioni» prima di inviarne un altro.",
   "Technical details": "Dettagli tecnici",
   "Request reference": "Riferimento della richiesta",
-  "Reference depth": "Profondità di riferimento"
+  "Reference depth": "Profondità di riferimento",
+  "This bank withdrawal request was already received and confirmed.": "Questa richiesta di prelievo bancario è già stata ricevuta e confermata.",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "Richiesta di prelievo bancario inviata. Il personale la esaminerà e completerà manualmente il pagamento bancario.",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "L'esito del prelievo bancario non è ancora confermato. Mantieni lo stesso ID della richiesta e controlla la cronologia dei prelievi prima di riprovare.",
+  "Bank card withdrawal": "Prelievo su conto bancario",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "Preleva USDT su un conto bancario salvato. Non viene utilizzato alcun trasferimento blockchain; il personale completerà manualmente il pagamento bancario dopo l'approvazione.",
+  "No saved bank account.": "Nessun conto bancario salvato.",
+  "Add bank account": "Aggiungi conto bancario",
+  "Bank payout fee": "Commissione per il pagamento bancario",
+  "Submit bank withdrawal": "Invia richiesta di prelievo bancario",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "Lo stato del prelievo bancario è in fase di verifica. Inserisci nuovamente la password dei fondi e, se attivo, il codice 2FA, quindi riprova."
 }
