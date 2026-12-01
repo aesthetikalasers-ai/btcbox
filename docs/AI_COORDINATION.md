@@ -317,3 +317,11 @@ For main SHA `9bca99dc449b5adb62ff312b783c77442c40f853`, the previously recorded
 - Hosted Supabase schema parity, real staging Email/Google authentication, SMTP behavior, actual Worker deployment/monitoring, and independent visual owner acceptance remain NOT VERIFIED.
 - Release state remains NOT READY. Keep the replacement PR Draft until exact-head CI, required schema checks, owner reviews, and visual acceptance are complete.
 - No PR merge, production deployment, Vercel mutation, hosted Supabase DDL/DML/RLS/Auth/flag change, database reset, real financial operation, real user/session inspection, or locked Spot trading-page layout change was performed.
+
+
+## 2026-12-01 Draft PR #150 created
+- Draft PR: https://github.com/avali9308-code/btcboxcdt/pull/150, base `main`, head branch `integration/btcbox-assets-hit-area-20261201`, unmerged. It was opened at source head `f08e3c9144c89349cac212adf5fdba0f745034f9` after a clean refresh from main `13cf2d9645174b024c4172a299c6b32bef5e2907`; the PR contains exactly 10 changed files (coordination document, responsive E2E spec, eight locale dictionaries), 10 commits ahead / 0 behind at creation.
+- PR #150 must remain Draft. Exact-head CI for the post-creation coordination-document commit must be queried after the branch head is finalized; the pre-creation structural validation is not a CI substitute.
+- PR #148 remains an older Draft candidate at `9d877fb6eb40e3fc3e4149e7b85bd37402f96ac6`, 9 ahead / 5 behind current main, with historical Frontend/Change Guard PASS and Backend FAIL. Treat #148 as superseded; do not merge it. Keep the replacement PR #150 as the only current candidate for owner review.
+- The current main source changes address the three previously reported backend unit-test failures, but no GitHub Actions results for main SHA `13cf2d9645174b024c4172a299c6b32bef5e2907` were exposed by the available commit-workflow query (which filters PR-triggered runs). The new PR's exact-head Backend run is required before concluding the fixes pass CI.
+- No PostgreSQL Schema CI result, hosted Supabase parity, authenticated Email/Google staging verification, actual Worker deployment/monitoring, or independent visual owner sign-off is established by opening this PR.
