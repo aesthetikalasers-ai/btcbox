@@ -89,7 +89,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ethereumWallets, setEthereumWallets] = useState<EthereumWalletChoice[]>([]);
   const [accountRestriction, setAccountRestriction] = useState<AccountRestriction | null>(null);
   const [tempToken, setTempToken] = useState("");
-  const exchangeLock = useRef(false);
+  // Deduplicate identical session exchanges and serialize different identities so
+  // a slower, older token cannot overwrite a newer BTCBOX cookie.
+  const exchangeQueue = useRef<Promise<void>>(Promise.resolve());
+  const exchangeInFlight = useRef(new Map<string, { promise: Promise<void> }>());
   const callbackLock = useRef(false);
 
 
@@ -121,27 +124,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIdentityLinkSourceVerified(true);
   }, []);
 
-  const acceptSupabaseSession = useCallback(async (accessToken: string) => {
-    if (exchangeLock.current) return;
-    exchangeLock.current = true;
-    try {
-      const result = await exchangeSupabaseSession(accessToken);
-      if (result.require_2fa && result.temp_token) {
-        setTempToken(result.temp_token);
-        setStatus("two-factor");
-        return;
+  const acceptSupabaseSession = useCallback((accessToken: string): Promise<void> => {
+    const existing = exchangeInFlight.current.get(accessToken);
+    if (existing) return existing.promise;
+
+    // A second identity must wait for the active exchange. Returning early here
+    // would let callers (notably auto-confirmed signup) show success before the
+    // corresponding BTCBOX account/session has actually been provisioned.
+    const operation = exchangeQueue.current.catch(() => undefined).then(async () => {
+      try {
+        const result = await exchangeSupabaseSession(accessToken);
+        if (result.require_2fa && result.temp_token) {
+          setTempToken(result.temp_token);
+          setStatus("two-factor");
+          return;
+        }
+        await setSignedIn();
+      } catch (cause) {
+        // A BTCBOX API/network failure is not proof that the Supabase session is invalid.
+        // Preserve the persisted Supabase credentials so the user can recover without
+        // being silently signed out. Supabase clears genuinely invalid sessions itself.
+        setError(cause instanceof Error ? cause.message : "Your session could not be restored. Please try again.");
+        setInitializationIssue(true);
+        setTempToken("");
+        setStatus("anonymous");
+        throw cause;
       }
-      await setSignedIn();
-    } catch (cause) {
-      // A BTCBOX API/network failure is not proof that the Supabase session is invalid.
-      // Preserve the persisted Supabase credentials so the user can recover without
-      // being silently signed out. Supabase clears genuinely invalid sessions itself.
-      setError(cause instanceof Error ? cause.message : "Your session could not be restored. Please try again.");
-      setInitializationIssue(true);
-      setTempToken("");
-      setStatus("anonymous");
-      throw cause;
-    } finally { exchangeLock.current = false; }
+    });
+
+    const entry = { promise: Promise.resolve() as Promise<void> };
+    entry.promise = operation.finally(() => {
+      if (exchangeInFlight.current.get(accessToken) === entry) {
+        exchangeInFlight.current.delete(accessToken);
+      }
+    });
+    exchangeInFlight.current.set(accessToken, entry);
+    exchangeQueue.current = entry.promise;
+    return entry.promise;
   }, [setSignedIn]);
 
   useEffect(() => {
