@@ -1109,7 +1109,6 @@
   "Orders and history": "订单与历史",
   "Funding rate cap": "资金费率上限",
   "Next funding": "下一次资金费率结算",
-  "Next funding": "下一次资金费率结算",
   "Max leverage": "最大杠杆",
   "Sign in now": "立即登录",
   "Checking": "检查中",
@@ -1911,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "无法确认该订单是否已被接受。再次下单前，请先查看「未成交委托」和「持仓」。",
   "Technical details": "技术信息",
   "Request reference": "请求编号",
-  "Reference depth": "参考深度"
+  "Reference depth": "参考深度",
+  "This bank withdrawal request was already received and confirmed.": "此银行提现申请已接收并确认。",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "银行提现申请已提交。工作人员将审核，并在批准后手动完成银行付款。",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "银行提现结果尚未确认。请保留相同的请求 ID，先检查提现记录再重试。",
+  "Bank card withdrawal": "银行卡提现",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "将 USDT 提现至已保存的银行账户。此流程不使用区块链转账；工作人员审核通过后会手动完成银行付款。",
+  "No saved bank account.": "暂无已保存的银行账户。",
+  "Add bank account": "添加银行账户",
+  "Bank payout fee": "银行付款手续费",
+  "Submit bank withdrawal": "提交银行提现申请",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "正在确认银行提现状态。请重新输入资金密码；如已启用 2FA，也请重新输入验证码后重试。"
 }
