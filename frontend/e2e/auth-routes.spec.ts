@@ -159,6 +159,26 @@ test("auth client config failure disables provider sign-in actions", async ({ pa
   await expect(page.getByText("Wallet sign-in is temporarily unavailable.")).toBeVisible();
 });
 
+test("unknown wallet provider status keeps wallet sign-in disabled", async ({ page }) => {
+  await page.route("**/api/auth-client-config", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      ok: true,
+      supabase_url: "https://btcbox-e2e.invalid",
+      publishable_key: "e2e-anon-key-not-valid-for-production",
+      google_enabled: true,
+      wallet_enabled: null,
+    }),
+  }));
+
+  await page.goto("/login");
+
+  await expect(page.getByRole("button", { name: "Google" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Wallet" })).toBeDisabled();
+  await expect(page.getByText("Wallet sign-in is temporarily unavailable.")).toBeVisible();
+});
+
 test("wallet sign-in failures remain visible and never create a BTCBOX session without a wallet provider", async ({ page }) => {
   const btcboxSessionExchanges: string[] = [];
   page.on("request", request => {
