@@ -1910,5 +1910,15 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "注文が受け付けられたか確認できませんでした。新しく注文する前に「未約定注文」と「ポジション」を確認してください。",
   "Technical details": "技術情報",
   "Request reference": "リクエスト参照番号",
-  "Reference depth": "参照板情報"
+  "Reference depth": "参照板情報",
+  "This bank withdrawal request was already received and confirmed.": "この銀行出金リクエストはすでに受け付けられ、確認済みです。",
+  "Bank withdrawal request submitted. Staff will review it and complete the bank payout manually.": "銀行出金リクエストを送信しました。スタッフが確認し、承認後に銀行振込を手動で行います。",
+  "Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying.": "銀行出金の結果を確認できません。同じリクエスト ID を保持し、出金履歴を確認してから再試行してください。",
+  "Bank card withdrawal": "銀行口座への出金",
+  "Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.": "保存済みの銀行口座へ USDT を出金します。ブロックチェーン送金は使用せず、承認後にスタッフが銀行振込を手動で行います。",
+  "No saved bank account.": "保存済みの銀行口座がありません。",
+  "Add bank account": "銀行口座を追加",
+  "Bank payout fee": "銀行出金手数料",
+  "Submit bank withdrawal": "銀行出金を申請",
+  "Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.": "銀行出金の状態を確認中です。資金パスワードと、有効な場合は 2FA コードを再入力して再試行してください。"
 }
