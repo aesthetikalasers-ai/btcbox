@@ -349,3 +349,11 @@ For main SHA `9bca99dc449b5adb62ff312b783c77442c40f853`, the previously recorded
 - Client API blob `4e1cabbf219dd35a959d3be933031cb182cbdd7b` types `saveAdminPerpMarket` without request_id/hash/replay. Backend route in `api-core.js` independently enforces `system_config.write` and paused status, but writes audit/save/flush before REST upsert; no atomic request-id/hash/exact-replay contract exists. Admin UI/API/DB owners must agree the contract before AI 2 adds a client field.
 - `perpetualEngineEnabled()` still requires engine enabled, `FINANCIAL_PERPETUAL_WORKERS_READY=1`, and financial writes. Current `backend/.env.example` blob `18292ce49bb3a11e3e3e855b5744348ab9f082dd` documents `FINANCIAL_PERPETUAL_ENGINE_ENABLED=0` but omits `FINANCIAL_PERPETUAL_WORKERS_READY=0`; Core/Backend owner action.
 - Hosted Supabase schema parity, real Email/Google staging authentication, actual Worker deployment/monitoring, and independent visual owner acceptance remain NOT VERIFIED. Release state remains NOT READY.
+
+
+## 2026-12-01 current exact-head CI completion update for source head c383fd0e5d492626679fbf82c257e39631c7aa8f
+- Backend CI `46567725545`, job `142370815898`: **PASS**. Job log confirms 785/785 backend tests passed, backend/frontend integration test 1/1 passed, and unified output checks passed. Deployment preflight passed using CI-only dummy credentials; all financial cutover flags were explicitly 0. The preflight is configuration-shape validation only and does not connect to Supabase or establish hosted schema/data parity.
+- Change Guard `46567725586`, job `142370816083`: **PASS**.
+- Frontend CI `46567725549`, job `142370815795`: still **IN PROGRESS** at this update. Lint, all locale dictionaries, UI visual-standard, exact-decimal checks, production build, and Chromium installation passed. Production-bundle SPA route/responsive Playwright is running; screenshot upload is pending.
+- No PostgreSQL Schema CI run was returned for this candidate. The current code diff contains no SQL or backend implementation changes, but absence of a schema workflow is not hosted schema parity evidence.
+- This documentation-only update creates a new PR head; verify Actions against that new exact SHA before claiming final CI completion. PR #150 remains Draft / unmerged. Release state remains NOT READY.
