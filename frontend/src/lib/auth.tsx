@@ -201,7 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const config = configResult.config;
         if (!active) return;
         setGoogleEnabled(config.google_enabled === true);
-        setWalletEnabled(config.wallet_enabled !== false);
+        setWalletEnabled(config.wallet_enabled === true);
         // Load the authentication SDK only after server configuration is available.
         const { createClient } = await import("@supabase/supabase-js");
         if (!active) return;
