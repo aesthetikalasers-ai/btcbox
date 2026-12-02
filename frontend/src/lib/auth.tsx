@@ -6,21 +6,46 @@ type AuthStatus = "loading" | "anonymous" | "authenticated" | "two-factor" | "pa
 
 // Map server auth error codes to actionable, user-safe messages. Never expose
 // Supabase UUIDs, database details, or "contact support" with no next step.
-function friendlyAuthErrorMessage(cause: unknown): string {
-  const code = (cause as { code?: string })?.code;
+function friendlyAuthErrorMessage(cause: unknown, fallback = "Authentication callback failed."): string {
+  const error = cause && typeof cause === "object"
+    ? cause as { code?: unknown; name?: unknown }
+    : {};
+  const code = typeof error.code === "string" ? error.code : "";
+  const name = typeof error.name === "string" ? error.name : "";
+  const rawMessage = cause instanceof Error ? cause.message : "";
+  const normalizedMessage = rawMessage.toLowerCase();
+
   if (code === "SUPABASE_IDENTITY_MISMATCH") return "This email is already registered on BTCBOX. Please sign in instead, or contact support to link this Google account.";
   if (code === "IDENTITY_IN_USE") return "This wallet is already linked to another BTCBOX account. Please sign in with that account.";
   if (code === "ACCOUNT_FROZEN") return "This BTCBOX account is frozen. Please contact support.";
   if (code === "AUTH_PROVIDER_NOT_ALLOWED") return "This sign-in method is not available. Please use another method.";
   if (code === "GOOGLE_ONLY_AUTH") return "Email registration must be completed through the secure Supabase confirmation flow.";
-  if (code === "GOOGLE_PROVIDER_UNAVAILABLE") return "Google sign-in is temporarily unavailable. Please try again later.";
+  if (code === "GOOGLE_PROVIDER_UNAVAILABLE") return "Google sign-in is temporarily unavailable.";
   if (code === "INVALID_SUPABASE_IDENTITY") return "The sign-in identity could not be verified. Please try again.";
-  const rawMessage = cause instanceof Error ? cause.message : "";
-  if (code === "over_email_send_rate_limit" || /email rate limit exceeded|only request this after/i.test(rawMessage)) return "Please wait before requesting another email. Check your inbox for an earlier link.";
+
+  if (code === "invalid_credentials" || /invalid login credentials|invalid email or password/i.test(normalizedMessage)) {
+    return "Username or password is incorrect.";
+  }
+  if (code === "email_not_confirmed" || /email not confirmed|email is not verified/i.test(normalizedMessage)) {
+    return "Email is not verified yet. Please check your inbox and confirm your email.";
+  }
+  if (code === "over_email_send_rate_limit" || /email rate limit exceeded|only request this after/i.test(normalizedMessage)) {
+    return "Please wait before requesting another email. Check your inbox for an earlier link.";
+  }
+  if (code === "provider_disabled" || /unsupported provider|provider is not enabled|provider is disabled/i.test(normalizedMessage)) {
+    return "Google sign-in is temporarily unavailable.";
+  }
+  if (name === "AuthRetryableFetchError" || /failed to fetch|network request failed|networkerror/i.test(normalizedMessage)) {
+    return "Network error. Please try again.";
+  }
   if (/already associated|already linked|already exists|identity.*already|account.*already|user already/i.test(rawMessage)) {
     return "This sign-in identity is already linked to another BTCBOX account. Please sign in with that account, or contact support to merge your sign-in methods.";
   }
-  return cause instanceof Error ? cause.message : "Authentication callback failed.";
+
+  // Supabase SDK diagnostics can include internal endpoint/provider details.
+  // Never surface an unrecognized SDK error verbatim in customer-facing auth UI.
+  if (["AuthApiError", "AuthUnknownError", "AuthRetryableFetchError"].includes(name)) return fallback;
+  return cause instanceof Error ? cause.message : fallback;
 }
 
 type EthereumWalletChoice = {
@@ -487,7 +512,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (authError) throw authError;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Google sign-in could not be started.");
+      setError(friendlyAuthErrorMessage(cause, "Google sign-in is temporarily unavailable."));
       setBusy(false);
     }
   }, [googleEnabled]);
@@ -542,7 +567,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (authError) throw authError;
       if (!data.session?.access_token) throw new Error("Email is not verified yet. Please check your inbox and confirm your email.");
       await acceptSupabaseSession(data.session.access_token);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Email sign-in failed."); throw cause; }
+    } catch (cause) { setError(friendlyAuthErrorMessage(cause, "Unable to complete sign-in. Please try again.")); throw cause; }
     finally { setBusy(false); }
   }, [acceptSupabaseSession]);
 
@@ -575,7 +600,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setNotice("Registration received. Please check your email and confirm your address before signing in.");
       }
     } catch (cause) {
-      setError(friendlyAuthErrorMessage(cause));
+      setError(friendlyAuthErrorMessage(cause, "Email registration failed."));
       throw cause;
     } finally { setBusy(false); }
   }, [acceptSupabaseSession]);
@@ -589,7 +614,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (authError) throw authError;
       setNotice("If an account exists for this email, a password reset message will be sent.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Password reset could not be requested."); throw cause; }
+    } catch (cause) { setError(friendlyAuthErrorMessage(cause, "Password reset could not be requested.")); throw cause; }
     finally { setBusy(false); }
   }, []);
 
