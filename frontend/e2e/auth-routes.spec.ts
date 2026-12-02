@@ -1814,3 +1814,40 @@ test("@routing unknown paths resolve to the explicit 404 page", async ({ page })
   await page.goto("/this-route-does-not-exist");
   await expect(page.getByRole("heading", { name: "Page not found", exact: true })).toBeVisible();
 });
+
+test("email sign-in errors are normalized instead of exposing Supabase diagnostics", async ({ page }) => {
+  await page.route("**/auth/v1/token**", async route => {
+    const email = String(route.request().postDataJSON()?.email || "");
+    const unverified = email === "unverified@example.invalid";
+    const message = unverified ? "Email not confirmed" : "Invalid login credentials";
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({
+        code: unverified ? "email_not_confirmed" : "invalid_credentials",
+        message,
+        msg: message,
+      }),
+    });
+  });
+
+  await page.goto("/login");
+  await page.getByLabel("Username or email").fill("wrong@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("WrongPassword123");
+  await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Username or password is incorrect.");
+  await expect(page.getByRole("alert")).not.toContainText("Invalid login credentials");
+
+  await page.getByLabel("Username or email").fill("unverified@example.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("StrongPassphrase123");
+  await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Email is not verified yet. Please check your inbox and confirm your email.");
+  await expect(page.getByRole("alert")).not.toContainText("Email not confirmed");
+});
+
+test("OAuth provider errors show a safe translated message", async ({ page }) => {
+  await page.goto("/auth/react-callback?intent=login&error=server_error&error_description=Unsupported%20provider%3A%20provider%20is%20not%20enabled");
+
+  await expect(page.getByRole("alert")).toContainText("Google sign-in is temporarily unavailable.");
+  await expect(page.getByRole("alert")).not.toContainText("Unsupported provider");
+});
