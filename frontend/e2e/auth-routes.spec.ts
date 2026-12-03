@@ -511,16 +511,37 @@ test("authenticated My account places Orders above secondary links @routing", as
   await expect(main.getByRole("button", { name: "Sign out", exact: true })).toBeAttached();
 });
 
-test("My account keeps Orders accessible after the profile read fails @routing", async ({ page }) => {
+test("My account keeps keyboard focus on Orders while the profile fails and recovers @routing", async ({ page }) => {
   let reads = 0;
-  await page.route("**/api/account", route => ++reads === 1
-    ? route.fulfill({ json: authenticatedAccountFixture })
-    : route.fulfill({ status: 503, json: { ok: false } }));
+  let failProfile!: () => void;
+  const holdProfile = new Promise<void>(resolve => { failProfile = resolve; });
+  await page.route("**/api/account", async route => {
+    if (++reads === 2) {
+      await holdProfile;
+      return route.fulfill({ status: 503, json: { ok: false } });
+    }
+    return route.fulfill({ json: authenticatedAccountFixture });
+  });
   await page.goto("/me");
+
   const main = page.getByRole("main");
+  const orders = main.getByRole("link", { name: "Orders", exact: true });
+  await expect(main.getByRole("status").filter({ hasText: "Loading account profile…" })).toBeVisible();
+  await expect(orders).toHaveAttribute("href", "/orders");
+  await main.focus();
+  await page.keyboard.press("Tab");
+  await expect(orders).toBeFocused();
+  await expect(orders).toHaveCSS("outline-style", "none");
+  expect(await orders.evaluate(link => getComputedStyle(link).boxShadow)).not.toBe("none");
+
+  failProfile();
   await expect(main.getByRole("alert").filter({ hasText: "Account profile is temporarily unavailable." })).toBeVisible();
-  await expect(main.getByRole("link", { name: "Orders", exact: true })).toHaveAttribute("href", "/orders");
-  await expect(main.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(orders).toBeFocused();
+  const retry = main.getByRole("button", { name: "Try again", exact: true });
+  await retry.click();
+  await expect(main.getByText("qa_user", { exact: true })).toBeVisible();
+  await expect(orders).toHaveCount(1);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Address book", "Support"]);
 });
 
 test("My account security shortcuts focus the matching setting without opening a form @routing", async ({ page }) => {
