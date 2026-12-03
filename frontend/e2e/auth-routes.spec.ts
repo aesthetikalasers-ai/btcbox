@@ -427,7 +427,7 @@ test("account overview stays signed out after the auth session bootstrap check",
   expect(privateAccountRequests).toEqual(["GET"]);
 });
 
-test("guest My account prioritizes sign-in and keeps shortcuts without empty cards @routing", async ({ page }) => {
+test("guest My account prioritizes sign-in and public shortcuts without empty cards @routing", async ({ page }) => {
   const width = page.viewportSize()!.width;
   if (width < 768) await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/me");
@@ -437,6 +437,9 @@ test("guest My account prioritizes sign-in and keeps shortcuts without empty car
   await expect(main.getByRole("button", { name: "Sign in", exact: true })).toBeInViewport();
   await expect(main.getByRole("button", { name: "Create account", exact: true })).toBeInViewport();
   await expect(main.getByText(/^(Estimated account value|Security tier|Fee tier|Affiliate Program|Sign in to view)$/)).toHaveCount(0);
+  const shortcuts = main.locator('a[href="/support"], a[href="/trust"], a[href="/orders"], a[href="/settings"], a[href="/rewards"]');
+  await expect(shortcuts).toHaveText(["Support", "Trust centre", "Orders", "Settings", "Referral & Rewards"]);
+  await expect(main.getByRole("link", { name: "Trust centre", exact: true })).toBeInViewport();
   await expect(main.getByRole("link", { name: "Support", exact: true })).toBeInViewport();
   await expect(main.getByRole("link", { name: "Referral & Rewards" })).toHaveAttribute("href", "/rewards");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -486,7 +489,7 @@ test("account page waits for session restoration before showing sign-in", async 
   await expect(page.getByText("Sign in to your account")).toHaveCount(0);
 });
 
-test("authenticated My account keeps profile hierarchy concise", async ({ page }) => {
+test("authenticated My account places Orders above secondary links @routing", async ({ page }) => {
   await page.route("**/api/account", async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(authenticatedAccountFixture) });
   });
@@ -500,7 +503,49 @@ test("authenticated My account keeps profile hierarchy concise", async ({ page }
   await expect(page.getByText("Your BTCBOX identity and account-level security details.", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Identity review status", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Account protection", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("main").getByRole("link", { name: "Orders" })).toHaveAttribute("href", "/orders");
+  const main = page.getByRole("main");
+  const orders = main.getByRole("link", { name: "Orders", exact: true });
+  await expect(orders).toHaveAttribute("href", "/orders");
+  await expect(orders).toBeInViewport();
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"], a[href="/rewards"]')).toHaveText(["Orders", "Address book", "Support", "Referral & Rewards"]);
+  await expect(main.getByRole("button", { name: "Sign out", exact: true })).toBeAttached();
+});
+
+test("My account keeps keyboard focus on Orders while the profile fails and recovers @routing", async ({ page }) => {
+  let reads = 0;
+  let failProfile!: () => void;
+  const holdProfile = new Promise<void>(resolve => { failProfile = resolve; });
+  await page.route("**/api/account", async route => {
+    if (++reads === 2) {
+      await holdProfile;
+      return route.fulfill({ status: 503, json: { ok: false } });
+    }
+    return route.fulfill({ json: authenticatedAccountFixture });
+  });
+  await page.goto("/me");
+
+  const main = page.getByRole("main");
+  const orders = main.getByRole("link", { name: "Orders", exact: true });
+  await expect(main.getByRole("status").filter({ hasText: "Loading account profile…" })).toBeVisible();
+  await expect(orders).toHaveAttribute("href", "/orders");
+  await main.focus();
+  await page.keyboard.press("Tab");
+  await expect(orders).toBeFocused();
+  await expect(orders).toHaveCSS("box-shadow", /inset/);
+
+  failProfile();
+  await expect(main.getByRole("alert").filter({ hasText: "Account profile is temporarily unavailable." })).toBeVisible();
+  await expect(orders).toBeFocused();
+  const retry = main.getByRole("button", { name: "Try again", exact: true });
+  await retry.click();
+  await expect(main.getByText("qa_user", { exact: true })).toBeVisible();
+  await expect(orders).toHaveCount(1);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Address book", "Support"]);
+  await orders.focus();
+  await page.keyboard.press("Tab");
+  const addressBook = main.getByRole("link", { name: "Address book", exact: true });
+  await expect(addressBook).toBeFocused();
+  await expect(addressBook).toHaveCSS("box-shadow", /inset/);
 });
 
 test("My account security shortcuts focus the matching setting without opening a form @routing", async ({ page }) => {
