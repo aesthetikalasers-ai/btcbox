@@ -1846,13 +1846,15 @@ export interface PerpMarket {
   min_notional: string;
   market_quantity_step: string;
   market_min_quantity: string;
-  market_max_quantity?: string | null;
+  market_max_quantity?: string | number | null;
+  max_quantity?: string | number | null;
+  taker_fee_rate?: string | number | null;
   funding_interval_sec: number;
   funding_rate_cap: number;
   next_funding_at?: string | null;
   mark_price?: number | string | null;
   index_price?: number | string | null;
-  mark_price_status?: "ok" | "degraded" | "stale" | "unavailable";
+  mark_price_status?: "ok" | "degraded" | "bootstrap" | "stale" | "unavailable";
 }
 export interface PerpPosition {
   position_id: string;

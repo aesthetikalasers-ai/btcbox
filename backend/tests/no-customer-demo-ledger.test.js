@@ -169,7 +169,12 @@ test("order books never synthesize depth or neutral buy/sell pressure", () => {
 test("spot and perpetual pages do not seed a guessed USDT/USD rate", () => {
   for (const file of ["features/pages/Pages.tsx", "features/pages/ContractPage.tsx"]) {
     const source = fs.readFileSync(path.join(root, file), "utf8");
-    assert.ok(source.includes("useState<number | null>(null)"));
+    if (file.endsWith("/ContractPage.tsx")) {
+      assert.match(source, /\[availableUsdt, setAvailableUsdt\] = useState<string \| null>\(null\)/);
+      assert.ok(source.includes("setAvailableUsdt(nonNegativeDecimal(usdt?.free))"));
+    } else {
+      assert.ok(source.includes("useState<number | null>(null)"));
+    }
     assert.ok(!source.includes("0.99999"));
   }
 });

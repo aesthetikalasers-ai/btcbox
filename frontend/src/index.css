@@ -3117,3 +3117,25 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   }
   .spot-terminal .spot-guest-cta { min-height: 44px; white-space: normal; }
 }
+
+/* The native input owns touch, keyboard and assistive-technology interaction. */
+.perp-margin-range { appearance: none; }
+.perp-margin-range::-webkit-slider-runnable-track { background: transparent; }
+.perp-margin-range::-moz-range-track { background: transparent; }
+.perp-margin-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 1px;
+  background: var(--color-brand-text);
+  transform: rotate(45deg);
+}
+.perp-margin-range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 1px;
+  background: var(--color-brand-text);
+  transform: rotate(45deg);
+}

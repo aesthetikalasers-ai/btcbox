@@ -31,7 +31,8 @@ import {
 import { useAuthDialog } from "../../lib/auth-dialog";
 import { useAuth } from "../../lib/auth";
 import { formatDecimalAmount, localeTags, useI18n } from "../../lib/i18n";
-import { compareDecimalStrings } from "../../lib/decimal";
+import { compareDecimalStrings, isDecimalMultipleOfStep, multiplyDecimalStrings } from "../../lib/decimal";
+import { marginFromAllocation, marketQuantityFromMargin, marketReserveFactor, nonNegativeDecimal } from "../trade/perp-market-sizing";
 import { formatBookSize } from "../../lib/format";
 import { positionRiskMetrics, fromPerpPosition } from "../trade/PositionRiskPanel";
 import { useMarketStreamEvent } from "../../lib/useMarketStreamEvent";
@@ -206,14 +207,9 @@ export function ContractPage() {
   // 移动端盘口深度聚合精度（点击在可用档位间循环切换）。
   const [depthStep, setDepthStep] = useState<DepthPrecision | null>(null);
   const [depthView, setDepthView] = useState<BookView>("both");
-  // Mobile compact order form (Binance-style): open/close intent, quick percentage
-  // of available balance, and TP/SL toggle. These are presentation-only helpers;
-  // they map onto the existing side / reduceOnly / closePosition order fields.
   const [mobileSideTab, setMobileSideTab] = useState<"open" | "close">("open");
+  const [mobileQuantity, setMobileQuantity] = useState("");
   const [mobilePercent, setMobilePercent] = useState(0);
-  // Initial-margin input (USDT) for the mobile order form. Typing here derives the
-  // equivalent contract quantity (margin × leverage / price) and writes it back to
-  // `quantity`, keeping a single source of truth for order submission.
   const [marginInput, setMarginInput] = useState("");
   // Countdown to the next funding settlement. It is shown only when the
   // backend provides an actual `next_funding_at`; the UI never invents a
@@ -223,7 +219,7 @@ export function ContractPage() {
   // from the account endpoint so the "available" and "openable" figures track the
   // real wallet instead of hard-coded placeholders. In demo preview this resolves
   // to the synthetic demo account.
-  const [availableUsdt, setAvailableUsdt] = useState<number | null>(null);
+  const [availableUsdt, setAvailableUsdt] = useState<string | null>(null);
 
   const selectedMarket = useMemo(() => markets.find((m) => m.symbol === symbol) ?? markets[0], [markets, symbol]);
   const maxLeverage = selectedMarket?.max_leverage ?? 1;
@@ -257,6 +253,23 @@ export function ContractPage() {
   const selectedQuantityStep = usesMarketLot ? selectedMarket?.market_quantity_step ?? selectedMarket?.quantity_step : selectedMarket?.quantity_step;
   const selectedMinQuantity = usesMarketLot ? selectedMarket?.market_min_quantity ?? selectedMarket?.min_quantity : selectedMarket?.min_quantity;
   const quantityDecimals = decimalsFromTick(selectedQuantityStep);
+  const mobileMarketOpen = orderType === "market" && mobileSideTab === "open";
+  const mobileLotStep = nonNegativeDecimal(mobileMarketOpen
+    ? selectedMarket?.market_quantity_step ?? selectedMarket?.quantity_step : selectedMarket?.quantity_step);
+  const mobileMark = !markPrice || selectedMarket?.mark_price_status === "stale"
+    || selectedMarket?.mark_price_status === "unavailable" || selectedMarket?.mark_price_status === "bootstrap"
+    ? null : nonNegativeDecimal(markPrice);
+  const mobileReserveFactor = marketReserveFactor(effectiveLeverage, nonNegativeDecimal(selectedMarket?.taker_fee_rate));
+  const mobileQuoteReady = Boolean(mobileMark && Number(mobileMark) > 0 && mobileLotStep &&
+    Number(mobileLotStep) > 0 && mobileReserveFactor && (selectedMarket?.status === "trading" || selectedMarket?.status === "open_only"));
+  const mobileMarketQuantity = mobileMarketOpen && mobileQuoteReady && mobileMark && mobileLotStep
+    ? marketQuantityFromMargin(marginInput, effectiveLeverage, mobileMark, mobileLotStep) : "";
+
+  useEffect(() => {
+    setMarginInput("");
+    setMobileQuantity("");
+    setMobilePercent(0);
+  }, [selectedMarket?.symbol]);
 
   // Perpetual price display uses a validated mark, then the validated index
   // during bootstrap. It never substitutes spot ticker data.
@@ -392,14 +405,13 @@ export function ContractPage() {
         if (controller.signal.aborted) return;
         setAccountUid(snapshot.uid || "");
         const usdt: AccountBalance | undefined = snapshot.balances?.USDT;
-        const free = usdt ? Number(usdt.free) : NaN;
-        setAvailableUsdt(Number.isFinite(free) ? free : null);
+        setAvailableUsdt(nonNegativeDecimal(usdt?.free));
       })
       .catch(() => {
         if (!controller.signal.aborted) { setAccountUid(""); setAvailableUsdt(null); }
       });
     return () => controller.abort();
-  }, [status]);
+  }, [status, reload, actionRefresh]);
 
   // Countdown is shown only when the backend supplies the actual next funding time.
   useEffect(() => {
@@ -483,38 +495,37 @@ export function ContractPage() {
     return roundTo(div(mul(px, qty), effectiveLeverage), 2);
   }, [quantity, price, orderType, markPrice, effectiveLeverage]);
 
+  const mobileLimitMargin = Number(mobileQuantity) > 0 && Number(price) > 0 && effectiveLeverage > 0
+    ? roundTo(div(mul(Number(price), Number(mobileQuantity)), effectiveLeverage), 2) : null;
+
   // Maximum openable contract quantity at the current leverage: available USDT ×
   // leverage / entry price. Pure display for the mobile "openable" row — the
   // actual order still goes through server-side margin checks.
   const openableQty = useMemo(() => {
-    if (availableUsdt === null || !Number.isFinite(availableUsdt) || availableUsdt <= 0) return null;
+    if (availableUsdt === null || Number(availableUsdt) <= 0) return null;
     const px = Number(markPrice ?? NaN);
     if (!Number.isFinite(px) || px <= 0 || effectiveLeverage < 1) return null;
-    return roundTo(div(mul(availableUsdt, effectiveLeverage), px), 6);
+    return roundTo(div(mul(Number(availableUsdt), effectiveLeverage), px), 6);
   }, [availableUsdt, markPrice, effectiveLeverage]);
 
-  // Typing an initial margin derives the equivalent contract quantity and syncs it
-  // back into `quantity` (single source of truth for submission). Empty input
-  // clears the quantity.
-  const handleMarginChange = (raw: string) => {
-    const value = sanitizeDecimal(raw, 2);
-    setMarginInput(value);
-    const margin = Number(value);
-    const px = Number(markPrice ?? NaN);
-    if (!value || !Number.isFinite(margin) || margin <= 0 || !Number.isFinite(px) || px <= 0 || effectiveLeverage < 1) {
-      setQuantity("");
-      return;
-    }
-    const qty = div(mul(margin, effectiveLeverage), px);
-    setQuantity(qty > 0 ? qty.toFixed(quantityDecimals) : "");
+  const applyMarketAllocation = (pct: number) => {
+    if (availableUsdt === null || !mobileReserveFactor) return;
+    const amount = marginFromAllocation(availableUsdt, pct, mobileReserveFactor);
+    setMarginInput(amount === "0" ? "" : amount);
+    setSubmitError("");
+    setSubmitOk("");
   };
+  const mobileAllocation = availableUsdt && Number(availableUsdt) > 0 && mobileReserveFactor
+    ? Math.min(100, Math.round(Number(marginInput) * Number(mobileReserveFactor) / Number(availableUsdt) * 100)) || 0
+    : 0;
 
-  // Quick percentage of available balance → margin (and therefore quantity).
+  // Keep the existing percentage presets for the mobile limit form.
   const applyMarginPercent = (pct: number) => {
+    if (availableUsdt === null || !mobileMark || Number(availableUsdt) <= 0) return;
     setMobilePercent(pct);
-    if (availableUsdt === null || !Number.isFinite(availableUsdt) || availableUsdt <= 0) return;
-    const margin = roundTo(mul(availableUsdt, pct / 100), 2);
-    handleMarginChange(String(margin));
+    const margin = roundTo(mul(Number(availableUsdt), pct / 100), 2);
+    const qty = div(mul(margin, effectiveLeverage), Number(mobileMark));
+    setMobileQuantity(qty > 0 ? qty.toFixed(decimalsFromTick(mobileLotStep)) : "");
   };
 
   const orderStorageKey = status === "authenticated" && accountUid && selectedMarket
@@ -569,7 +580,9 @@ export function ContractPage() {
       clearSavedOrder(key);
       setSubmitOk(`${t("Order submitted")} — ${result.order_id.slice(0, 12)}`);
       setQuantity("");
+      setMobileQuantity("");
       setMarginInput("");
+      setAvailableUsdt(null);
       setMobilePercent(0);
       setReload((n) => n + 1);
     } finally {
@@ -587,7 +600,7 @@ export function ContractPage() {
     }
   }
 
-  async function submitOrder(event: FormEvent<HTMLFormElement>) {
+  async function submitOrder(event: FormEvent<HTMLFormElement>, mobile = false) {
     event.preventDefault();
     if (status !== "authenticated" || !selectedMarket || !orderStorageKey || orderLock.current || actionLock.current) return;
     try {
@@ -606,29 +619,72 @@ export function ContractPage() {
     setSubmitError("");
     setSubmitOk("");
     if (orderType === "limit" && (!price || Number(price) <= 0)) { setSubmitError(t("Enter a valid price.")); return; }
-    if (!quantity || Number(quantity) <= 0) { setSubmitError(t("Enter a valid quantity.")); return; }
-    const minQuantity = Number(selectedMinQuantity);
-    if (!closePosition && Number.isFinite(minQuantity) && minQuantity > 0 && Number(quantity) < minQuantity) {
+    const amountBased = mobile && mobileMarketOpen;
+    const reducing = mobile ? mobileSideTab === "close" : reduceOnly;
+    // The server expands closePosition=true to the entire locked position.
+    // Mobile takes a quantity; it must send reduce-only, never close-all.
+    const closeAll = !mobile && closePosition;
+    if (amountBased && clickedSide !== "buy" && clickedSide !== "sell") return;
+    if (amountBased && !mobileQuoteReady) {
+      setSubmitError(t("Live perpetual market data is unavailable. No order was sent."));
+      return;
+    }
+    const orderQuantity = (amountBased ? mobileMarketQuantity : mobile ? mobileQuantity : quantity)
+      .trim().replace(/^\./, "0.").replace(/\.$/, "");
+    if (compareDecimalStrings(orderQuantity, "0") !== 1) {
+      setSubmitError(t(amountBased && Number(marginInput) > 0 ? "Quantity is below the market minimum." :
+        amountBased ? "Enter a valid amount." : "Enter a valid quantity."));
+      return;
+    }
+    const minQuantity = nonNegativeDecimal(mobile
+      ? amountBased ? selectedMarket.market_min_quantity ?? selectedMarket.min_quantity : selectedMarket.min_quantity
+      : selectedMinQuantity);
+    if (!closeAll && minQuantity && compareDecimalStrings(orderQuantity, minQuantity) === -1) {
       setSubmitError(t("Quantity is below the market minimum."));
       return;
     }
-    const minNotional = Number(selectedMarket.min_notional);
-    const referencePrice = orderType === "limit" ? Number(price) : Number(selectedMarket.mark_price);
-    if (!reduceOnly && !closePosition && Number.isFinite(minNotional) && minNotional > 0 &&
-        Number.isFinite(referencePrice) && referencePrice > 0 &&
-        referencePrice * Number(quantity) < minNotional) {
+    if (mobile && (!mobileLotStep || !isDecimalMultipleOfStep(orderQuantity, mobileLotStep))) {
+      setSubmitError(t("Enter a valid quantity."));
+      return;
+    }
+    const max = nonNegativeDecimal(amountBased ? selectedMarket.market_max_quantity : selectedMarket.max_quantity);
+    if (mobile && max && compareDecimalStrings(orderQuantity, max) === 1) {
+      setSubmitError(t("Quantity is above the market maximum."));
+      return;
+    }
+    if (mobile && reducing && !canCloseMobile(requestedSide, orderQuantity)) {
+      setSubmitError(t("Enter a valid quantity."));
+      return;
+    }
+    const minNotional = nonNegativeDecimal(selectedMarket.min_notional);
+    const referencePrice = orderType === "limit" ? price.replace(/^\./, "0.").replace(/\.$/, "") : nonNegativeDecimal(markPrice);
+    const notional = referencePrice && multiplyDecimalStrings(referencePrice, orderQuantity);
+    if (!reducing && !closeAll && minNotional && notional && compareDecimalStrings(notional, minNotional) === -1) {
       setSubmitError(t("Order notional is below the market minimum."));
       return;
+    }
+    if (amountBased) {
+      if (availableUsdt === null || !notional || !mobileReserveFactor) {
+        setSubmitError(t("Your available balance could not be verified. No order was sent."));
+        return;
+      }
+      const scaledBalance = multiplyDecimalStrings(availableUsdt, String(effectiveLeverage));
+      const scaledReserve = multiplyDecimalStrings(notional, mobileReserveFactor);
+      const affordable = scaledReserve && scaledBalance ? compareDecimalStrings(scaledReserve, scaledBalance) : undefined;
+      if (affordable !== 0 && affordable !== -1) {
+        setSubmitError(t("Insufficient available USDT balance."));
+        return;
+      }
     }
     const intent: PerpOrderInput = {
       symbol: selectedMarket.symbol,
       type: orderType,
       side: requestedSide,
       price: orderType === "limit" ? price.trim() : undefined,
-      quantity: quantity.trim(),
+      quantity: orderQuantity,
       leverage: effectiveLeverage,
-      reduceOnly,
-      closePosition,
+      reduceOnly: reducing,
+      closePosition: closeAll,
       clientOrderId: window.crypto.randomUUID(),
     };
     await sendPerpOrder(intent, orderStorageKey, false);
@@ -1049,13 +1105,19 @@ export function ContractPage() {
     if (!holding) return 0;
     return Number.isFinite(Number(holding.quantity)) && Number(holding.quantity) > 0 ? holding.quantity : null;
   };
+  const canCloseMobile = (direction: "buy" | "sell", qty: string): boolean => {
+    const holding = nonNegativeDecimal(mobileHoldingQuantity(direction === "buy" ? "short" : "long"));
+    const amount = qty.replace(/^\./, "0.").replace(/\.$/, "");
+    const relative = holding === null ? undefined : compareDecimalStrings(amount, holding);
+    return compareDecimalStrings(amount, "0") === 1 && (relative === -1 || relative === 0);
+  };
   const mobileOrderEntry = (
-    <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full flex-col gap-1 text-brand-text">
+    <form onSubmit={(e) => void submitOrder(e, true)} className="compact-trade-form flex h-full flex-col gap-1 text-brand-text">
       {/* Only the selected label has a compact backdrop; the entire segment remains a button. */}
       <div className="grid grid-cols-2 gap-1 rounded-md border border-brand-border/60" role="group" aria-label={t("Position intent")}>
         {(["open", "close"] as const).map((kind) => (
           <button key={kind} type="button" aria-pressed={mobileSideTab === kind}
-            onClick={() => { setMobileSideTab(kind); setReduceOnly(kind === "close"); setClosePosition(kind === "close"); }}
+            onClick={() => { if (kind !== mobileSideTab) { setMobileSideTab(kind); setMobileQuantity(""); setSubmitError(""); setSubmitOk(""); } }}
             className={cn("flex h-9 items-center justify-center rounded-md text-[13px] leading-tight font-semibold transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent", mobileSideTab === kind ? "text-brand-text" : "text-brand-text-muted hover:text-brand-text")}>
             <span className={cn("rounded-sm px-1.5 py-0.5", mobileSideTab === kind && "bg-brand-surface-hover")}>{kind === "open" ? t("Open position") : t("Close position")}</span>
           </button>
@@ -1087,7 +1149,11 @@ export function ContractPage() {
         <Select
           id="mobile-order-type"
           value={orderType}
-          onChange={(event) => setOrderType(event.target.value as "limit" | "market")}
+          onChange={(event) => {
+            setOrderType(event.target.value as "limit" | "market");
+            setSubmitError("");
+            setSubmitOk("");
+          }}
           className="h-10 w-full rounded-lg bg-brand-surface-2 pl-3 text-[13px] font-medium text-brand-text"
         >
           <option value="market">{t("Market")}</option>
@@ -1105,28 +1171,47 @@ export function ContractPage() {
       </div> : null}
 
       {/* 市价模式：初始保证金 (USDT) 输入（币安风格） */}
-      {orderType === "market" && mobileSideTab === "open" ? (
+      {mobileMarketOpen ? (
         <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
           <input type="text" inputMode="decimal" value={marginInput}
-            onChange={(e) => handleMarginChange(e.target.value)}
+            onChange={(e) => { setMarginInput(sanitizeDecimal(e.target.value, 2)); setSubmitError(""); setSubmitOk(""); }}
+            onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+            maxLength={24}
             placeholder={t("Initial margin")} aria-label={t("Initial margin")}
             className="w-full bg-transparent font-mono text-[13px] font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
           <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">USDT</span>
         </div>
       ) : null}
 
-      {/* 数量 (BTC) 输入（币安风格） */}
-      <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
-        <input type="text" inputMode="decimal" value={quantity}
-          onChange={(e) => setQuantity(sanitizeDecimal(e.target.value, quantityDecimals))}
-          placeholder={mobileSideTab === "close" ? t("Quantity") : selectedMarket ? `${selectedMinQuantity}` : "0.0000"}
+      {!mobileMarketOpen ? <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
+        <input type="text" inputMode="decimal" value={mobileQuantity}
+          onChange={(e) => setMobileQuantity(sanitizeDecimal(e.target.value, decimalsFromTick(mobileLotStep)))}
+          placeholder={mobileSideTab === "close" ? t("Quantity") : selectedMarket?.min_quantity ?? "0.0000"}
           aria-label={t("Quantity")}
           className="w-full bg-transparent font-mono text-[13px] font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
         <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">{selectedMarket?.base_asset ?? "BTC"}</span>
-      </div>
+      </div> : null}
+
+      {mobileMarketOpen ? (
+        <div className="relative flex h-8 items-center">
+          <div className="pointer-events-none absolute inset-x-1 flex items-center justify-between" aria-hidden="true">
+            <div className="absolute inset-x-0 h-0.5 bg-brand-border">
+              <div className="h-full bg-brand-accent" style={{ width: `${mobileAllocation}%` }} />
+            </div>
+            {[0, 25, 50, 75, 100].map((stop) => (
+              <span key={stop} className={cn("relative size-1.5 rounded-full", stop <= mobileAllocation ? "bg-brand-accent" : "bg-brand-border")} />
+            ))}
+          </div>
+          <input type="range" min="0" max="100" step="1" value={mobileAllocation}
+            aria-label={t("Margin allocation")} aria-valuetext={`${mobileAllocation}%`}
+            disabled={!availableUsdt || Number(availableUsdt) <= 0 || !mobileQuoteReady}
+            onChange={(e) => applyMarketAllocation(Number(e.target.value))}
+            className="perp-margin-range relative m-0 h-full w-full min-w-0 cursor-pointer bg-transparent disabled:cursor-not-allowed disabled:opacity-50" />
+        </div>
+      ) : null}
 
       {/* 百分比快速下单（币安风格：菱形手柄 + 小圆点轨道） */}
-      {mobileSideTab === "open" ? <div className="relative flex w-full items-center justify-between" style={{ height: 20 }}>
+      {mobileSideTab === "open" && !mobileMarketOpen ? <div className="relative flex w-full items-center justify-between" style={{ height: 20 }}>
         {/* 底层细轨道 */}
         <div className="absolute inset-x-0 bg-brand-surface-2" style={{ height: 2 }} />
         {/* 已选进度（绿色，纯水平细线） */}
@@ -1167,7 +1252,20 @@ export function ContractPage() {
         ))}
       </div> : null}
 
-      {mobileSideTab === "open" ? <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+      {mobileMarketOpen ? <div className="space-y-0.5 px-0.5 text-[11px] tabular-nums">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-brand-text-muted">{t("Available")}</span>
+          <span className="min-w-0 break-all text-right">{availableUsdt === null ? EM_DASH : `${money(availableUsdt, locale, 2)} USDT`}</span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-brand-text-muted">{t("Quantity")}</span>
+          <span className="min-w-0 break-all text-right" data-testid="perp-market-quantity">
+            {compareDecimalStrings(mobileMarketQuantity, "0") !== 1 ? EM_DASH : `${formatDecimalAmount(mobileMarketQuantity, locale, 18)} ${baseAsset}`}
+          </span>
+        </div>
+      </div> : null}
+
+      {mobileSideTab === "open" && !mobileMarketOpen ? <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
         <div className="min-w-0">
           <span className="block break-words text-[10px] leading-4 text-brand-text-muted">{t("Available")}</span>
           <span className="block break-all font-medium leading-4 text-brand-text">{availableUsdt === null ? EM_DASH : `${money(availableUsdt, locale, 2)} USDT`}</span>
@@ -1178,19 +1276,12 @@ export function ContractPage() {
         </div>
       </div> : null}
 
-      {mobileSideTab === "open" ? <div className="flex justify-between text-[12px] tabular-nums"><span className="text-brand-text-muted">{t("Open margin")}</span><span className="text-brand-text">{estimatedMargin === null ? EM_DASH : `${money(estimatedMargin, locale, 2)} USDT`}</span></div> : null}
+      {mobileSideTab === "open" && !mobileMarketOpen ? <div className="flex justify-between text-[12px] tabular-nums"><span className="text-brand-text-muted">{t("Open margin")}</span><span className="text-brand-text">{mobileLimitMargin === null ? EM_DASH : `${money(mobileLimitMargin, locale, 2)} USDT`}</span></div> : null}
 
-      <div className={cn("grid", mobileSideTab === "close" ? "grid-cols-1 gap-2 pt-1" : "grid-cols-2 gap-1")}>
+      <div className={cn("grid", mobileSideTab === "close" || mobileMarketOpen ? "grid-cols-1 gap-2 pt-1" : "grid-cols-2 gap-1")}>
         {(mobileSideTab === "close" ? ["sell", "buy"] as const : ["buy", "sell"] as const).map((direction) => {
           const closing = mobileSideTab === "close";
           const holding = closing ? mobileHoldingQuantity(direction === "buy" ? "short" : "long") : null;
-          const decimalQuantity = quantity.replace(/^\./, "0.").replace(/\.$/, "");
-          const heldDecimal = typeof holding === "number"
-            ? holding.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 })
-            : holding;
-          const relativeQuantity = heldDecimal === null ? undefined : compareDecimalStrings(decimalQuantity, heldDecimal);
-          const canClose = compareDecimalStrings(decimalQuantity, "0") === 1 &&
-            (relativeQuantity === -1 || relativeQuantity === 0);
           return (
             <div key={direction} className="min-w-0 space-y-0.5">
               {closing ? <div className="flex items-start justify-between gap-1 text-[10px] text-brand-text-muted">
@@ -1200,10 +1291,10 @@ export function ContractPage() {
                 </span>
               </div> : null}
               <button type="submit" name="side" value={direction}
-                disabled={busy || actionBusy || !currentSavedOrder || marketsFallback || closing && !canClose}
+                disabled={busy || actionBusy || !currentSavedOrder || marketsFallback || closing && !canCloseMobile(direction, mobileQuantity)}
                 className={cn("flex h-10 w-full items-center justify-center gap-1 rounded-md text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-40", direction === "buy" ? "bg-brand-success" : "bg-brand-danger")}>
-                <span>{closing ? t(direction === "buy" ? "Close short" : "Close long") : t(direction === "buy" ? "Buy" : "Sell")}</span>
-                {!closing && (direction === "buy" ? <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />)}
+                <span>{closing ? t(direction === "buy" ? "Close short" : "Close long") : mobileMarketOpen ? t(direction === "buy" ? "Open long" : "Open short") : t(direction === "buy" ? "Buy" : "Sell")}</span>
+                {!closing && !mobileMarketOpen && (direction === "buy" ? <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />)}
               </button>
             </div>
           );
