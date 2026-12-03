@@ -256,6 +256,52 @@ test("trade interaction QA perpetual risk belongs to its holding on both layouts
   expect(writes).toEqual([]);
 });
 
+test("trade interaction QA perpetual chart dock snaps by touch without resetting the form", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile-chromium", "Exercise a real touch gesture in mobile Chromium.");
+  await mockEmptyPerpetualWorkspace(page, { actions: "close-still-open" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const form = page.getByTestId("perp-mobile-workspace").locator("form");
+  const price = form.getByRole("textbox", { name: "Price", exact: true });
+  await price.fill("65001");
+  await price.blur();
+  const dock = page.locator(".trade-drawer-root--perpetual");
+  const panel = dock.locator(".trade-drawer-panel");
+  const toggle = dock.locator(".trade-drawer-handle");
+  const client = await page.context().newCDPSession(page);
+  const swipe = async (delta: number) => {
+    const box = (await toggle.boundingBox())!;
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + box.height / 2);
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (const progress of [.25, .5, .75, 1]) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: Math.round(y + delta * progress) }] });
+    }
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await swipe(-165);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(287);
+  // At the bottom of the page the last holding action must scroll clear of the dock.
+  const close = page.getByTestId("perp-position-close").filter({ visible: true });
+  await expect(close).toBeVisible();
+  await close.evaluate((button) => { const main = button.closest("main"); if (main) main.scrollTop = main.scrollHeight; });
+  const [last, chart] = await Promise.all([close.boundingBox(), panel.boundingBox()]);
+  expect(last!.y + last!.height).toBeLessThan(chart!.y);
+  await swipe(165);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(44);
+  await expect(price).toHaveValue("65001");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(dock).toBeHidden();
+  await expect(page.getByTestId("perp-desktop-terminal").getByRole("region", { name: "Chart", exact: true })).toBeVisible();
+});
+
 test("trade interaction QA perpetual mobile sends the side on the chosen button", async ({ page }) => {
   const requests: Array<Record<string, unknown>> = [];
   await mockEmptyPerpetualWorkspace(page, { requests });

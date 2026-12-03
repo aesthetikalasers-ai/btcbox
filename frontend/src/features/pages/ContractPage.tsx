@@ -193,6 +193,7 @@ export function ContractPage() {
   const [mobileSegTab, setMobileSegTab] = useState<"positions" | "open" | "history">("positions");
   const [mobileTabsExpanded, setMobileTabsExpanded] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [mobileDockHeight, setMobileDockHeight] = useState(44);
   // 交易对选择弹窗：深色抽屉，遍历 markets，支持搜索。
   const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
   // 移动端盘口深度聚合精度（点击在可用档位间循环切换）。
@@ -711,7 +712,7 @@ export function ContractPage() {
   const signedOut = status !== "authenticated";
   const canSelectDepthPrice = !signedOut && !busy && !currentSavedOrder?.intent && !currentSavedOrder?.invalid;
   const guestOrderEntry = status === "loading" ? <TableSkeleton rows={2} /> : (
-    <div className="rounded-lg border border-brand-border bg-brand-surface px-3 py-3 xl:p-4">
+    <div className="py-2 xl:rounded-lg xl:border xl:border-brand-border xl:bg-brand-surface xl:p-4">
       <Button type="button" className="min-h-11 w-full whitespace-normal" onClick={(event) => {
         event.currentTarget.focus();
         openAuthDialog("login");
@@ -752,14 +753,14 @@ export function ContractPage() {
   ) : positions.length === 0 ? (
     <EmptyState icon={Inbox} title={t("No open positions.")} />
   ) : (
-    <div className="space-y-3">
+    <div className="space-y-0 xl:space-y-3">
       {positions.map((pos) => {
         const upnl = pnl(pos.unrealized_pnl, locale);
         const rpnl = pos.realized_pnl !== undefined ? pnl(pos.realized_pnl, locale) : null;
         const { distanceToLiquidationPct, marginRatioPct } = positionRiskMetrics(fromPerpPosition(pos));
         const riskPct = (value: number | null) => value === null ? EM_DASH : `${money(value, locale, 2)}%`;
         return (
-          <div key={pos.position_id} className="space-y-3 rounded-lg border border-brand-border bg-brand-surface-2/50 p-4 text-xs">
+          <div key={pos.position_id} className="space-y-3 border-b border-brand-border/60 px-4 py-3 text-xs last:border-b-0 xl:rounded-lg xl:border xl:bg-brand-surface-2/50 xl:p-4 xl:last:border-b">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2 xl:gap-3">
                 <span className="truncate text-sm font-bold text-brand-text">{pos.symbol}</span>
@@ -863,7 +864,7 @@ export function ContractPage() {
   const mobilePositionsAndOrders = (
     <BottomOrderPanel
       ariaLabel={t("Orders and history")}
-      className="flex-1"
+      className="flex-1 border-t border-brand-border/60"
       tabs={mobileSegLabels.map(([key, label, count]) => ({ key, label: `${label} (${count})` }))}
       active={mobileSegTab}
       onActiveChange={(key) => { setMobileSegTab(key as "positions" | "open" | "history"); setMobileTabsExpanded(true); }}
@@ -1294,7 +1295,7 @@ export function ContractPage() {
       <div className="xl:hidden">
         <TradeProductNav />
       </div>
-      <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[430px] flex-col bg-brand-bg px-0 pb-[calc(132px+env(safe-area-inset-bottom))] text-brand-text min-[600px]:max-w-none min-[600px]:px-4 xl:gap-4 xl:px-4 xl:pb-6 xl:pt-3">
+      <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[430px] flex-col bg-brand-bg px-0 pb-[calc(88px+env(safe-area-inset-bottom))] text-brand-text md:pb-6 min-[600px]:max-w-none min-[600px]:px-4 xl:gap-4 xl:px-4 xl:pb-6 xl:pt-3">
         <header className="flex min-w-0 flex-col justify-center gap-2 px-4 pt-2.5 pb-1 xl:h-auto xl:border-b xl:border-brand-border/70 xl:bg-brand-bg xl:px-1 xl:pb-3 xl:pt-1">
           {/* 行 1：合约名（市场选择）+ 永续标签 + 图表入口 */}
           <div className="flex min-w-0 items-center gap-2">
@@ -1355,7 +1356,7 @@ export function ContractPage() {
           <>
             <div className="xl:hidden">
               {/* 左右双栏：左下单 + 右紧凑盘口（底边严格齐平），顶部加呼吸间距 */}
-              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2.5 border-t border-brand-border/40 px-4 pt-2">
+              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2.5 border-t border-brand-border/40 px-4 pt-2 pb-2">
                 {/* 左：移动端紧凑下单表单 */}
                 <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : pendingOrderEntry ?? mobileOrderEntry}</div>
 
@@ -1454,7 +1455,7 @@ export function ContractPage() {
               </div>
 
               {/* 持仓 / 委托（下方全宽）：分段页签已含持仓明细 */}
-              {!signedOut ? <div className="mt-1 flex flex-1 flex-col">
+              {!signedOut ? <div className="flex flex-1 flex-col">
                 <div className="px-4">{actionFeedbackView}</div>
                 {mobilePositionsAndOrders}
               </div> : null}
@@ -1474,6 +1475,7 @@ export function ContractPage() {
             </div>
           </>
         ) : null}
+        <div aria-hidden="true" className="shrink-0 xl:hidden" style={{ height: mobileDockHeight }} />
       </div>
 
       {/* 交易对选择弹窗：深色抽屉，搜索 + 遍历 markets */}
@@ -1511,7 +1513,7 @@ export function ContractPage() {
 
       {/* 移动端底部常驻 K 线抽屉（默认收起） */}
       <div className="xl:hidden">
-        <ChartDrawer symbol={selectedMarket?.symbol ?? "BTC/USDT"} marketType="perpetual" />
+        <ChartDrawer symbol={selectedMarket?.symbol ?? "BTC/USDT"} marketType="perpetual" onDockHeightChange={setMobileDockHeight} />
       </div>
     </>
   );
