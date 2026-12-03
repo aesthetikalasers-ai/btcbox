@@ -21,7 +21,7 @@ const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
 const TEXT_MUTED = "rgb(166, 176, 189)"; // --color-brand-text-muted #A6B0BD
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>> } = {}) {
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     const json = (body: unknown, status = 200) =>
@@ -31,6 +31,7 @@ async function mockEmptyPerpetualWorkspace(page: Page) {
       return json({ ok: true, supabase_url: "https://btcbox-e2e.invalid", publishable_key: "e2e-anon-key-not-valid-for-production", google_enabled: false, wallet_enabled: false });
     }
     if (pathname === "/api/account") {
+      if (options.guest) return json({ ok: false, need_login: true }, 401);
       return json({
         ok: true, uid: "perp-primitives", email: "primitives@example.invalid", username: "primitives",
         has_login_password: true,
@@ -45,6 +46,11 @@ async function mockEmptyPerpetualWorkspace(page: Page) {
         price_tick: "0.01", quantity_step: "0.000001", min_quantity: "0.000001", funding_interval_sec: 28800,
         funding_rate_cap: 0.0075, mark_price: "65000", index_price: "65000", min_notional: "5",
       }] });
+    }
+    if (pathname === "/api/perpetual/order" && route.request().method() === "POST") {
+      if (!options.requests) return route.abort();
+      options.requests.push(route.request().postDataJSON());
+      return json({ ok: true, order_id: "synthetic-order", status: "open" });
     }
     if (pathname === "/api/perpetual/positions") return json({ ok: true, positions: [] });
     if (pathname === "/api/perpetual/orders") return json({ ok: true, orders: [], has_more: false, next_cursor: null });
@@ -138,3 +144,55 @@ test("perpetual form controls and empty states keep their primitive styles", asy
   expect(block.hintColor).toBe(TEXT_MUTED);
 });
 
+
+test("trade interaction QA perpetual guests can view reference data without seeing active order controls", async ({ page }) => {
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/perpetual/") && request.method() !== "GET") writes.push(request.url());
+  });
+  await mockEmptyPerpetualWorkspace(page, { guest: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/contract");
+  const workspace = page.getByTestId("perp-mobile-workspace");
+  const entry = workspace.getByRole("button", { name: "Sign in to trade", exact: true });
+  await expect(entry).toBeVisible();
+  await expect(workspace.locator("form")).toHaveCount(0);
+  await expect(workspace.getByText("Spot reference only — not the perpetual execution book.")).toBeVisible();
+  await expect(workspace.locator('[data-side="ask"]').first()).toBeVisible();
+  await expect(page.getByText("Please sign in to view your account data", { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await entry.click();
+  const dialog = page.getByRole("dialog", { name: "Sign in", exact: true });
+  await expect(dialog.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(entry).toBeFocused();
+  await expect(page).toHaveURL(/\/contract$/);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const desktop = page.getByTestId("perp-desktop-terminal");
+  await expect(desktop.getByRole("button", { name: "Sign in to trade", exact: true })).toBeVisible();
+  await expect(desktop.locator("form")).toHaveCount(0);
+  await expect(desktop.locator('[data-depth-side="ask"]').first()).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("trade interaction QA perpetual mobile sends the side on the chosen button", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { requests });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const form = page.getByTestId("perp-mobile-workspace").locator("form");
+  const price = form.getByRole("textbox", { name: "Price", exact: true });
+  const qty = form.getByRole("textbox", { name: "Quantity", exact: true });
+  await price.fill("65000");
+  await qty.fill("0.001");
+  await form.getByRole("button", { name: "Sell", exact: true }).click();
+  await expect(form.getByText(/Order submitted/)).toBeVisible();
+  expect(requests[0]).toMatchObject({ side: "sell", symbol: "BTCUSDT", reduce_only: false, close_position: false });
+  await form.getByRole("button", { name: "Close position", exact: true }).click();
+  await price.fill("65000");
+  await qty.fill("0.001");
+  await form.getByRole("button", { name: "Close short", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toMatchObject({ side: "buy", symbol: "BTCUSDT", reduce_only: true, close_position: true });
+});

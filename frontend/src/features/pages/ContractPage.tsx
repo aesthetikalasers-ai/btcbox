@@ -1,7 +1,6 @@
 ﻿import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "@radix-ui/react-dialog";
 import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, Inbox, Minus, Plus, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
-import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
@@ -27,6 +26,7 @@ import {
   type PerpOrder,
   type PerpPosition,
 } from "../../lib/api";
+import { useAuthDialog } from "../../lib/auth-dialog";
 import { useAuth } from "../../lib/auth";
 import { localeTags, useI18n } from "../../lib/i18n";
 import { formatBookSize } from "../../lib/format";
@@ -131,6 +131,7 @@ function sideBadge(side: string, t: (value: string) => string) {
 export function ContractPage() {
   const { t, language } = useI18n();
   const { status } = useAuth();
+  const { openAuthDialog } = useAuthDialog();
   const locale = localeTags[language];
   const [markets, setMarkets] = useState<PerpMarket[]>([]);
   const [marketsLoading, setMarketsLoading] = useState(true);
@@ -470,9 +471,12 @@ export function ContractPage() {
     handleMarginChange(String(margin));
   };
 
-  async function submitOrder(event: FormEvent) {
+  async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedMarket || busy) return;
+    if (status !== "authenticated" || !selectedMarket || busy) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const clickedSide = submitter instanceof HTMLButtonElement ? submitter.value : "";
+    const requestedSide = clickedSide === "buy" || clickedSide === "sell" ? clickedSide : side;
     if (marketsFallback) { setSubmitError(t("Live perpetual market data is unavailable. No order was sent.")); return; }
     setSubmitError("");
     setSubmitOk("");
@@ -501,7 +505,7 @@ export function ContractPage() {
       const result = await submitPerpOrder({
         symbol: selectedMarket.symbol,
         type: orderType,
-        side,
+        side: requestedSide,
         price: orderType === "limit" ? price.trim() : undefined,
         quantity: quantity.trim(),
         leverage: effectiveLeverage,
@@ -552,6 +556,16 @@ export function ContractPage() {
   ];
 
   const signedOut = status !== "authenticated";
+  const guestOrderEntry = status === "loading" ? <TableSkeleton rows={2} /> : (
+    <div className="rounded-lg border border-brand-border bg-brand-surface px-3 py-3 xl:p-4">
+      <Button type="button" className="min-h-11 w-full whitespace-normal" onClick={(event) => {
+        event.currentTarget.focus();
+        openAuthDialog("login");
+      }}>
+        {t("Sign in to trade")}
+      </Button>
+    </div>
+  );
 
 
   const positionsBody = positionsLoading ? <TableSkeleton rows={2} /> : positionsError ? (
@@ -1008,12 +1022,12 @@ export function ContractPage() {
           标签用「買い/売り」+ 方向图标而不是「ロング（買い）」：93px 宽的半栏放不下
           带括号的长标签，会被截断成「ロング…」。 */}
       <div className="grid grid-cols-2 gap-1">
-        <button type="submit" onClick={() => setSide("buy")} disabled={busy || marketsFallback}
+        <button type="submit" name="side" value="buy" disabled={busy || marketsFallback}
           className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-success text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
           <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Buy") : t("Close short")}</span>
           <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         </button>
-        <button type="submit" onClick={() => setSide("sell")} disabled={busy || marketsFallback}
+        <button type="submit" name="side" value="sell" disabled={busy || marketsFallback}
           className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-danger text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
           <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Sell") : t("Close long")}</span>
           <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1028,16 +1042,6 @@ export function ContractPage() {
 
 
   const historyBody = () => {
-    if (signedOut) {
-      return (
-        <EmptyState
-          icon={Inbox}
-          title={t("Please sign in to view your account data")}
-          hint={t("Sign in to view orders, trades and funding history.")}
-          action={<Button asChild size="sm" className="h-10"><Link to="/login">{t("Go to sign in")}</Link></Button>}
-        />
-      );
-    }
     if (tab === "positions") return positionsBody;
     if (tab === "open") return openOrdersBody;
     if (tab === "history") {
@@ -1170,16 +1174,6 @@ export function ContractPage() {
         </header>
 
 
-        {signedOut ? (
-          <Card className="border-brand-border bg-brand-surface">
-            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <p className="text-xs text-brand-text-muted">{t("Please sign in to view your account data")}</p>
-              <Button asChild size="sm" className="h-10"><Link to="/login">{t("Go to sign in")}</Link></Button>
-            </CardContent>
-          </Card>
-        ) : null}
-
-
         {marketsLoading && markets.length === 0 ? <TableSkeleton rows={4} /> : null}
         {!marketsLoading && marketsError ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-danger/30 bg-brand-danger/5 p-4 text-sm text-brand-danger">
@@ -1197,7 +1191,7 @@ export function ContractPage() {
               {/* 左右双栏：左下单 + 右紧凑盘口（底边严格齐平），顶部加呼吸间距 */}
               <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2 border-t border-brand-border/40 px-4 pt-2">
                 {/* 左：移动端紧凑下单表单 */}
-                <div className="flex min-w-0 flex-col">{mobileOrderEntry}</div>
+                <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : mobileOrderEntry}</div>
 
                 {/* 右：Binance 紧凑盘口（顶部对齐；底部预留 36px 折叠条 + 32px 呼吸间距，
                     精度/视图控件在首屏即可点击，不被常驻 K 线折叠条盖住；右侧保留 12px 呼吸边距） */}
@@ -1205,12 +1199,12 @@ export function ContractPage() {
                   <p className="mb-1 text-[9px] leading-tight text-brand-text-muted">{t("Spot reference only — not the perpetual execution book.")}</p>
                   {/* 资金费率上限与下一次结算时间分开显示，避免把上限误读为当前资金费率。 */}
                   <div className="space-y-0.5 pb-1 text-[11px]">
-                    <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                      <span className="shrink-0 text-brand-text-muted">{t("Funding rate cap")}</span>
+                    <div className="flex items-start justify-between gap-1">
+                      <span className="min-w-0 break-words text-brand-text-muted">{t("Funding rate cap")}</span>
                       <span className="font-mono font-semibold tabular-nums text-brand-text-secondary">{fundingRateCapPct}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                      <span className="shrink-0 text-brand-text-muted">{t("Next funding")}</span>
+                    <div className="flex items-start justify-between gap-1">
+                      <span className="min-w-0 break-words text-brand-text-muted">{t("Next funding")}</span>
                       <span className="font-mono tabular-nums text-brand-text-muted">{fundingCountdown || "—"}</span>
                     </div>
                   </div>
@@ -1318,10 +1312,10 @@ export function ContractPage() {
               </div>
 
               {/* 持仓 / 委托（下方全宽）：分段页签已含持仓明细 */}
-              <div className="mt-1 flex flex-1 flex-col">
+              {!signedOut ? <div className="mt-1 flex flex-1 flex-col">
                 {mobilePositionsAndOrders}
                 {positionsError ? <p className="px-4 text-xs text-brand-danger" role="alert">{positionsError}</p> : null}
-              </div>
+              </div> : null}
             </div>
 
             <div data-testid="perp-desktop-terminal" className="hidden min-w-0 gap-3 xl:grid xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,320px)_minmax(350px,370px)] xl:items-stretch">
@@ -1333,9 +1327,9 @@ export function ContractPage() {
                 <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={liveDepth.state} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} sourceLabel={t("Spot reference depth")} onPriceSelect={(selectedPrice, selectedSide) => { setOrderType("limit"); if (selectedSide) setSide(selectedSide); setPrice(String(selectedPrice)); }} /></div>
               </section>
               <section aria-label={t("Place order")} className="min-w-[350px] overflow-hidden rounded-xl border border-brand-border bg-brand-surface">
-                <div className="max-h-[500px] overflow-y-auto overscroll-contain">{orderEntryCard}</div>
+                <div className="max-h-[500px] overflow-y-auto overscroll-contain">{signedOut ? guestOrderEntry : orderEntryCard}</div>
               </section>
-              <div className="col-span-full min-w-0">{historyCard}</div>
+              {!signedOut ? <div className="col-span-full min-w-0">{historyCard}</div> : null}
               {!signedOut ? <div className="col-span-full min-w-0">{positionRiskCard}</div> : null}
             </div>
           </>
