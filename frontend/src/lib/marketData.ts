@@ -106,7 +106,6 @@ class LiveMarketEngine {
     // Nothing is fabricated here. Prices stay empty until the backend answers:
     // a placeholder quote is worse than no quote, because a visitor would then
     // see a number that disagrees with the market and with /api/market.
-    this.startBackendPolling();
   }
 
   /**
@@ -255,7 +254,14 @@ class LiveMarketEngine {
 
   public subscribe(fn: () => void) {
     this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+    if (this.listeners.size === 1) this.startBackendPolling();
+    return () => {
+      this.listeners.delete(fn);
+      if (this.listeners.size === 0 && this.pollTimer !== null) {
+        window.clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+    };
   }
 
   public getTicker(sym: string): MarketTicker | null {

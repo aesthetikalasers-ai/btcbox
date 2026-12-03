@@ -4,7 +4,7 @@ import { multiplyDecimalStrings, multiplyDecimalStringsCeil, addDecimalStrings, 
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { RefreshCw, Landmark, TrendingUp, TrendingDown, Clock3, ShieldAlert, ArrowLeft, ChevronRight, ChevronDown, ChevronsLeft, ChevronsRight, KeyRound, Copy, Check, Plus, Minus, History, WifiOff, Search } from "lucide-react";
-import { ApiError, getAccount, getOrders, getMarkets, getSpotMarketPairs, getKlines, getOrderBook, getUsdtUsdRate, getTradingStatus, submitSpotOrder, cancelSpotOrder, getDepositAddress, getSavedCryptoAddresses, getWithdrawalConfig, getWithdrawalHistoryPage, submitWithdrawal, getInternalConversionQuote, submitInternalConversion, getEarnCatalog, submitEarnAction, getSupportUnread, getPublicConfig, submitBankWithdrawal, type EarnProduct, type EarnPosition, type SavedCryptoAddress, type BankAddress, type AccountBalance, type AccountSnapshot, type DepositRecord, type OrderRecord, type MarketTicker, type SpotMarketPair, type MarketCandle, type OrderBookSnapshot, type TradingStatus, type WithdrawalConfig, type WithdrawalRecord, submitKyc } from "../../lib/api";
+import { ApiError, getAccount, getOrders, getMarkets, getSpotMarketPairs, getKlines, getOrderBook, getUsdtUsdRate, getTradingStatus, submitSpotOrder, cancelSpotOrder, getDepositAddress, getSavedCryptoAddresses, getWithdrawalConfig, getWithdrawalHistoryPage, hasRecordedWithdrawal, submitWithdrawal, getInternalConversionQuote, submitInternalConversion, getEarnCatalog, submitEarnAction, getSupportUnread, getPublicConfig, submitBankWithdrawal, type EarnProduct, type EarnPosition, type SavedCryptoAddress, type BankAddress, type AccountBalance, type AccountSnapshot, type DepositRecord, type OrderRecord, type MarketTicker, type SpotMarketPair, type MarketCandle, type OrderBookSnapshot, type TradingStatus, type WithdrawalConfig, type WithdrawalRecord, submitKyc } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { DEV_ACCOUNT_PLACEHOLDER, DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAccess";
 import { useAuthDialog } from "../../lib/auth-dialog";
@@ -1662,6 +1662,7 @@ export function WithdrawPage(){
  const [pendingIntentInvalid,setPendingIntentInvalid]=useState(false);
  const [needsSignIn,setNeedsSignIn]=useState(false);
  const submitLockRef=useRef(false);
+ const bankSubmitLockRef=useRef(false);
  const [reload,setReload]=useState(0);
  const [historyFilter,setHistoryFilter]=useState<"all"|"pending"|"review"|"processing"|"approved"|"rejected"|"completed"|"failed">("all");
  const [historyRecords,setHistoryRecords]=useState<WithdrawalRecord[]>([]);
@@ -1780,6 +1781,7 @@ export function WithdrawPage(){
   event.preventDefault();
   if(!canSubmit||!selectedAddress||submitLockRef.current)return;
   submitLockRef.current=true;
+  const retrying=!!pendingIntent;
   let intent=pendingIntent;
   if(!intent){
    let requestId:string;
@@ -1817,11 +1819,12 @@ export function WithdrawPage(){
    setReload(value=>value+1);
   }catch(reason){
    setError(t("Withdrawal result is unconfirmed. Keep the same request ID and check withdrawal history before retrying."));
-   if(!requestAccepted&&reason instanceof ApiError&&reason.code==="WITHDRAWAL_FEE_CHANGED"){
+   // The RPC checks for an existing request under its ID lock before rejecting a changed fee.
+   if(!requestAccepted&&reason instanceof ApiError&&reason.status===409&&reason.code==="WITHDRAWAL_FEE_CHANGED"){
     clearPending();
     try{setConfig(await getWithdrawalConfig());}catch{}
     setError("The withdrawal fee has changed. Review the updated fee and submit again.");
-   }else if(!requestAccepted&&reason instanceof ApiError&&reason.status>=400&&reason.status<500&&reason.status!==409)clearPending();
+   }else if(!requestAccepted&&!retrying&&reason instanceof ApiError&&reason.status>=400&&reason.status<500&&reason.status!==409)clearPending();
   }finally{submitLockRef.current=false;setSubmitting(false);}
  };
  const usableBankAddresses=bankAddresses.filter(item=>!item.blocked&&!item.unbound);
@@ -1834,8 +1837,9 @@ export function WithdrawPage(){
  const bankCanSubmit=!!config?.actions_enabled&&!!selectedBankAddress&&(!bankPending&&(bankBalanceVerified&&bankAmountValid&&Number(bankAmount)<=Number(bankBalance)+1e-12)||!!bankPending)&&!!bankFundPassword.trim()&&(!account?.twofa_enabled||/^\d{6}$/.test(bankTwofaCode))&&!bankSubmitting;
  const submitBank=async(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();
-  if(!bankCanSubmit||!selectedBankAddress||bankSubmitting)return;
+  if(!bankCanSubmit||!selectedBankAddress||bankSubmitting||bankSubmitLockRef.current)return;
   setBankSubmitting(true);setBankError("");setBankMessage("");
+  const retrying=!!bankPending;
   let intent=bankPending;
   if(!intent){
    let requestId:string;
@@ -1846,6 +1850,7 @@ export function WithdrawPage(){
    setBankPending(intent);
   }
   if(intent.bank_address_id!==selectedBankAddress.id){setBankError("The saved bank account has changed. Contact support before trying again.");setBankSubmitting(false);return;}
+  bankSubmitLockRef.current=true;
   let accepted=false;
   try{
    const result=await submitBankWithdrawal({request_id:intent.request_id,bank_address_id:intent.bank_address_id,amount:intent.amount,fund_password:bankFundPassword,...(account?.twofa_enabled?{twofa_code:bankTwofaCode}:{})});
@@ -1856,9 +1861,46 @@ export function WithdrawPage(){
    setReload(value=>value+1);
   }catch(reason){
    setBankError(reason instanceof ApiError?reason.message:t("Bank withdrawal result is unconfirmed. Keep the same request ID and check your withdrawal history before retrying."));
-   if(!accepted&&reason instanceof ApiError&&reason.status>=400&&reason.status<500&&reason.status!==409)clearBankPending();
-  }finally{setBankSubmitting(false);}
+   if(!accepted&&!retrying&&reason instanceof ApiError&&reason.status>=400&&reason.status<500&&reason.status!==409)clearBankPending();
+  }finally{bankSubmitLockRef.current=false;setBankSubmitting(false);}
  };
+ // An uncertain POST must not require another POST to determine whether it
+ // arrived. Only the authenticated, exact request-ID lookup may unlock the form.
+ useEffect(()=>{
+  if(loading||!pendingStorageKey||(!pendingIntent&&!bankPending))return;
+  const controller=new AbortController();
+  let timer:number|undefined;
+  const check=async()=>{
+   if(document.visibilityState==="visible"){
+    const reconcile=async(requestId:string,coin:string,network:string,key:string,lock:{current:boolean},confirm:()=>void)=>{
+     if(lock.current)return;
+     try{
+      if(!await hasRecordedWithdrawal(requestId,coin,network,controller.signal)||controller.signal.aborted||lock.current)return;
+      const saved=window.localStorage.getItem(key);
+      // Another tab may already have cleared this confirmed ID. Never clear a replacement intent.
+      if(saved&&JSON.parse(saved)?.request_id!==requestId)return;
+      if(saved)window.localStorage.removeItem(key);
+      confirm();
+     }catch{
+      // Not found, offline and unavailable are not proof of rejection.
+     }
+    };
+    await Promise.all([
+     pendingIntent&&!submitting?reconcile(pendingIntent.request_id,pendingIntent.coin,pendingIntent.network,pendingStorageKey,submitLockRef,()=>{
+      setPendingIntent(null);setPendingIntentInvalid(false);setError("");setAmount("");setFundPassword("");setTwofaCode("");
+      setActionMessage(t("This withdrawal request was already received and confirmed."));
+     }):null,
+     bankPending&&!bankSubmitting?reconcile(bankPending.request_id,"USDT","BANK",bankPendingStorageKey,bankSubmitLockRef,()=>{
+      setBankPending(null);setBankError("");setBankAmount("");setBankFundPassword("");setBankTwofaCode("");
+      setBankMessage(t("This bank withdrawal request was already received and confirmed."));
+     }):null
+    ]);
+   }
+   if(!controller.signal.aborted)timer=window.setTimeout(check,5000);
+  };
+  void check();
+  return ()=>{controller.abort();if(timer!==undefined)window.clearTimeout(timer);};
+ },[loading,pendingIntent,bankPending,pendingStorageKey,bankPendingStorageKey,submitting,bankSubmitting,t]);
  const loadMoreHistory=async()=>{
   if(!historyHasMore||!historyCursor||historyLoading)return;
   setHistoryLoading(true);setHistoryError("");
@@ -1907,7 +1949,7 @@ export function WithdrawPage(){
      {error?<p role="alert" className="text-sm text-brand-danger">{error}</p>:null}
      {actionMessage?<p role="status" className="text-sm text-brand-success">{actionMessage}</p>:null}
      <Button type="submit" className="min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto" disabled={!canSubmit}>{submitting?t("Submitting…"):pendingIntent?t("Retry same request"):t("Submit withdrawal")}</Button>
-     {pendingIntent?<p className="break-all text-xs text-brand-text-muted">{t("Withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.")}</p>:null}
+     {pendingIntent&&!submitting&&!error?<p className="break-all text-xs text-brand-text-muted">{t("Withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.")}</p>:null}
     </form>}
    </CardContent></Card>
 ) : null}
@@ -1928,7 +1970,7 @@ export function WithdrawPage(){
       {bankError?<p role="alert" className="text-sm text-brand-danger">{bankError}</p>:null}
       {bankMessage?<p role="status" className="text-sm text-brand-success">{bankMessage}</p>:null}
       <Button type="submit" className="min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto" disabled={!bankCanSubmit}>{bankSubmitting?t("Submitting…"):bankPending?t("Retry same request"):t("Submit bank withdrawal")}</Button>
-      {bankPending?<p className="break-all text-xs text-brand-text-muted">{t("Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.")}</p>:null}
+      {bankPending&&!bankSubmitting&&!bankError?<p className="break-all text-xs text-brand-text-muted">{t("Bank withdrawal status is being confirmed. Re-enter your fund password and, if enabled, your 2FA code, then retry.")}</p>:null}
      </form>}
    </CardContent></Card>
 ) : null}

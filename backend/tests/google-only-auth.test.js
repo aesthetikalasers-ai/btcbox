@@ -235,7 +235,8 @@ test('public market page exposes live market categories without changing order e
   assert.ok(page.includes('data-testid="public-market-page"'));
   assert.ok(page.includes('["hot", "Hot"]'));
   assert.ok(page.includes('["gainers", "Gainers"]'));
-  assert.ok(page.includes('getMarkets(controller.signal)'));
+  assert.ok(page.includes('startPublicMarketPolling('));
+  assert.ok(read('../frontend/src/lib/publicMarketPolling.ts').includes('getMarkets(controller.signal)'));
   assert.ok(page.includes('setSort("volume")'));
   assert.ok(api.includes('export async function getMarkets'));
 });

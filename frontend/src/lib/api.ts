@@ -1369,6 +1369,21 @@ export async function submitInternalConversion(input: { request_id: string; quot
   return payload;
 }
 
+/** A positive exact-ID match confirms receipt; absence is not a rejection. */
+export async function hasRecordedWithdrawal(requestId: string, coin: string, network: string, signal?: AbortSignal): Promise<boolean> {
+  if (DEMO_PREVIEW_ACTIVE) return false;
+  const query = new URLSearchParams({ request_id: requestId });
+  const payload = await readAuthenticated<{
+    ok: true;
+    found: boolean;
+    withdrawal?: { request_id: string; withdrawal_id: string; coin: string; network: string };
+  }>(`withdrawal/status?${query}`, signal);
+  const row = payload.withdrawal;
+  return payload.found === true && row?.request_id === requestId &&
+    typeof row.withdrawal_id === "string" && row.withdrawal_id.length > 0 &&
+    row.coin === coin && row.network === network;
+}
+
 export async function getWithdrawalHistoryPage(cursor?: string | null, signal?: AbortSignal): Promise<WithdrawalHistoryPage> {
   if (DEMO_PREVIEW_ACTIVE) {
     const demo = await getDemoAccount();

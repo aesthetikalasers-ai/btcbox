@@ -74,13 +74,15 @@ test('spot market preview route is public while account and order APIs remain se
 });
 
 test('public market overview polls at 5 seconds and prevents overlapping refreshes', () => {
-  assert.ok(dashboard.includes('window.setInterval(load, 5000)'));
-  assert.ok(dashboard.includes('if (cancelled || refreshing) return;'));
-  assert.ok(dashboard.includes('refreshing = true;'));
-  assert.ok(dashboard.includes('refreshing = false;'));
-  assert.ok(dashboard.includes('window.clearInterval(poll)'));
-  assert.ok(dashboard.includes('pending?.abort()'));
-  assert.ok(dashboard.includes('cancelled = true;'));
+  const polling = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/lib/publicMarketPolling.ts'), 'utf8');
+  assert.ok(dashboard.includes('startPublicMarketPolling('));
+  assert.ok(polling.includes('const POLL_INTERVAL_MS = 5_000;'));
+  assert.ok(polling.includes('window.setInterval(refresh, POLL_INTERVAL_MS)'));
+  assert.ok(polling.includes('if (stopped || pending) return;'));
+  assert.ok(polling.includes('pending = controller;'));
+  assert.ok(polling.includes('pending = undefined;'));
+  assert.ok(polling.includes('window.clearInterval(intervalId)'));
+  assert.ok(polling.includes('pending?.abort()'));
 });
 
 test('market table clears last confirmed prices and reports feed unavailability', () => {

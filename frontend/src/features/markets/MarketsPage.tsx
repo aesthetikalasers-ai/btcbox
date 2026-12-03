@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Star } from "lucide-react";
 import { TokenIcon } from "../../components/ui/TokenIcon";
-import { getMarkets, type MarketTicker } from "../../lib/api";
+import type { MarketTicker } from "../../lib/api";
 import { assetNameLabel } from "../../lib/marketData";
 import { useI18n, localeTags } from "../../lib/i18n";
+import { startPublicMarketPolling } from "../../lib/publicMarketPolling";
 
 type SortKey = "volume" | "change" | "price";
 type MarketFilter = "all" | "hot" | "favorites" | "gainers" | "losers";
@@ -110,6 +111,10 @@ function MarketTable({ markets, locale, loading, error, favorites, onToggleFavor
     );
   }
 
+  // The existing header reports the outage; do not show old quotes or imply
+  // that there are no listed pairs when a snapshot could not be validated.
+  if (error) return null;
+
   if (markets.length === 0) {
     return (
       <div className="rounded-xl border border-brand-border bg-brand-surface px-4 py-10 text-center text-[13px] text-brand-text-muted">
@@ -120,12 +125,6 @@ function MarketTable({ markets, locale, loading, error, favorites, onToggleFavor
 
   return (
     <>
-      {error && (
-        <div className="mb-2 rounded-lg border border-brand-danger/30 bg-brand-surface px-3 py-2 text-left" role="alert">
-          <p className="text-[12px] font-semibold text-brand-danger">{t("Market feed unavailable")}</p>
-          <p className="mt-0.5 break-words text-[11px] text-brand-text-muted">{t(error)}</p>
-        </div>
-      )}
       <div className="-mx-4 overflow-hidden rounded-none border-y border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] sm:-mx-5 md:mx-0 md:rounded-xl md:border md:border-white/[0.08]">
       {/* Mobile: compact 3-column list — name+volume / price / change badge. */}
       <div className="md:hidden">
@@ -299,44 +298,20 @@ export function MarketsPage() {
     }
   });
 
-  // Poll the market feed every 5s. Abort in-flight requests on unmount so a
-  // slow response can never overwrite fresher state.
-  useEffect(() => {
-    let cancelled = false;
-    let refreshing = false;
-    let pending: AbortController | undefined;
-    const load = () => {
-      if (cancelled || refreshing) return;
-      refreshing = true;
-      const controller = new AbortController();
-      pending = controller;
-      const timeout = window.setTimeout(() => controller.abort(), 10000);
-      getMarkets(controller.signal)
-        .then((rows) => {
-          if (!cancelled) { setMarkets(rows); setError(""); }
-        })
-        .catch((reason: unknown) => {
-          if (!cancelled) {
-            // Keep the last verified market snapshot visible during transient
-            // upstream failures. Surface the error so the feed is visibly stale
-            // without blanking unrelated market UI.
-            setError(
-              reason instanceof Error && reason.name !== "AbortError"
-                ? reason.message
-                : "Market data is temporarily unavailable. Please try again shortly.",
-            );
-          }
-        })
-        .finally(() => {
-          window.clearTimeout(timeout);
-          refreshing = false;
-          if (!cancelled) setLoading(false);
-        });
-    };
-    load();
-    const poll = window.setInterval(load, 5000);
-    return () => { cancelled = true; window.clearInterval(poll); pending?.abort(); };
-  }, []);
+  useEffect(() => startPublicMarketPolling(
+    (rows) => {
+      setMarkets(rows);
+      setError("");
+      setLoading(false);
+    },
+    (error) => {
+      // Retain the snapshot in memory, but the existing error state hides its prices.
+      setError(error instanceof Error && error.name !== "AbortError"
+        ? error.message
+        : "Market data is temporarily unavailable. Please try again shortly.");
+      setLoading(false);
+    },
+  ), []);
 
   const toggleFavorite = (sym: string) => {
     setFavorites((current) => {
