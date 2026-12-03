@@ -427,6 +427,30 @@ test("account overview stays signed out after the auth session bootstrap check",
   expect(privateAccountRequests).toEqual(["GET"]);
 });
 
+test("guest My account prioritizes sign-in and keeps shortcuts without empty cards @routing", async ({ page }) => {
+  const width = page.viewportSize()!.width;
+  if (width < 768) await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/me");
+
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "My account" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Sign in", exact: true })).toBeInViewport();
+  await expect(main.getByRole("button", { name: "Create account", exact: true })).toBeInViewport();
+  await expect(main.getByText(/^(Estimated account value|Security tier|Fee tier|Affiliate Program|Sign in to view)$/)).toHaveCount(0);
+  await expect(main.getByRole("link", { name: "Support", exact: true })).toBeInViewport();
+  await expect(main.getByRole("link", { name: "Referral & Rewards" })).toHaveAttribute("href", "/rewards");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test("My security deep links still require sign-in @routing", async ({ page }) => {
+  for (const target of ["two-factor", "login-methods"]) {
+    await page.goto("/settings#" + target);
+    await expect(page.getByRole("heading", { name: "Sign in to your account" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Two-factor authentication/ })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Login methods" })).toHaveCount(0);
+  }
+});
+
 const authenticatedAccountFixture = {
   ok: true,
   uid: "e2e-user-001",
@@ -477,6 +501,50 @@ test("authenticated My account keeps profile hierarchy concise", async ({ page }
   await expect(page.getByText("Identity review status", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Account protection", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("link", { name: "Orders" })).toHaveAttribute("href", "/orders");
+});
+
+test("My account security shortcuts focus the matching setting without opening a form @routing", async ({ page }) => {
+  if (page.viewportSize()!.width < 768) await page.setViewportSize({ width: 320, height: 640 });
+  const mutations: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/") && request.method() !== "GET") {
+      mutations.push(request.method() + " " + new URL(request.url()).pathname);
+    }
+  });
+  await page.route("**/api/account", route => route.fulfill({ json: authenticatedAccountFixture }));
+  await page.route("**/api/chat/unread", route => route.fulfill({ json: { ok: true, unread: 2 } }));
+
+  await page.goto("/me");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: /^Verification/ })).toBeVisible();
+  await expect(main.getByLabel("Unread support replies")).toHaveText("2");
+  await expect(main.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("href", "/settings");
+
+  const shortcut = main.getByRole("link", { name: /^Two-factor authentication/ });
+  if (page.viewportSize()!.width === 320) {
+    const label = await shortcut.getByText("Two-factor authentication", { exact: true }).boundingBox();
+    const status = await shortcut.getByText("Not enabled", { exact: true }).boundingBox();
+    expect(label!.y + label!.height).toBeLessThanOrEqual(status!.y);
+  }
+  await shortcut.click();
+  const twoFactor = page.getByRole("button", { name: /^Two-factor authentication \(2FA\)/ });
+  await expect(page).toHaveURL(/\/settings#two-factor$/);
+  await expect(twoFactor).toBeFocused();
+  await expect(twoFactor).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("heading", { name: "Two-factor authentication", exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await main.getByRole("link", { name: /^Linked sign-in methods/ }).click();
+  const methods = page.getByRole("heading", { name: "Login methods", exact: true });
+  await expect(page).toHaveURL(/\/settings#login-methods$/);
+  await expect(methods).toBeFocused();
+  await expect(methods).toBeInViewport({ ratio: 1 });
+  await page.reload();
+  await expect(methods).toBeFocused();
+  await expect(methods).toBeInViewport({ ratio: 1 });
+  expect(mutations).toEqual([]);
 });
 
 test("authenticated assets page renders only the mocked account balances", async ({ page }) => {
