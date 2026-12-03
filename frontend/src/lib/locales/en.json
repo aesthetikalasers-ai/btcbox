@@ -1924,5 +1924,12 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.",
   "Technical details": "Technical details",
   "Request reference": "Request reference",
+  "Perpetual cancel result is unconfirmed. Check open orders before retrying.": "Perpetual cancel result is unconfirmed. Check open orders before retrying.",
+  "Perpetual close-position result is unconfirmed. Check positions before retrying.": "Perpetual close-position result is unconfirmed. Check positions before retrying.",
+  "Close request was rejected. Check your positions.": "Close request was rejected. Check your positions.",
+  "This browser cannot safely save the request. Nothing was sent.": "This browser cannot safely save the request. Nothing was sent.",
+  "Close order filled, but a position remains. Check Positions.": "Close order filled, but a position remains. Check Positions.",
+  "Position closed.": "Position closed.",
+  "Order cancellation confirmed in order history.": "Order cancellation confirmed in order history.",
   "Reference depth": "Reference depth"
 }

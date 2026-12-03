@@ -233,8 +233,9 @@ test("public market provenance keeps server and provider timestamps separate", (
 
 test("perpetual page labels spot data and funding caps honestly", () => {
   const page = fs.readFileSync(path.join(root, "features/pages/ContractPage.tsx"), "utf8");
-  assert.ok(page.includes('sourceLabel={t("Spot reference depth")}'));
-  assert.ok(page.includes('t("Spot reference only — not the perpetual execution book.")'));
+  assert.ok(page.includes('aria-label={t("Reference depth")}'));
+  assert.ok(page.includes('hideHeading'));
+  assert.ok(!page.includes('t("Spot reference only — not the perpetual execution book.")'));
   assert.ok(page.includes("midLabel={displayPriceLabel}"));
   assert.ok(page.includes('t("Mark price")'));
   assert.ok(page.includes('t("Index price")'));
@@ -248,7 +249,7 @@ test("perpetual page labels spot data and funding caps honestly", () => {
   assert.ok(page.includes("estimatedMargin === null ? EM_DASH"));
   const depth = fs.readFileSync(path.join(root, "features/trade/OrderBookDepth.tsx"), "utf8");
   assert.ok(depth.includes('t("Order book")'));
-  assert.ok(depth.includes('baseAsset = "BTC", levels = 6, compact = false, midLabel, sourceLabel, onPriceSelect'));
+  assert.ok(depth.includes('baseAsset = "BTC", levels = 6, compact = false, midLabel, sourceLabel, hideHeading = false, onPriceSelect'));
   assert.ok(depth.includes('t("Size")} ({baseAsset})'));
   assert.ok(!depth.includes('t("Spot reference only — not the perpetual execution book.")'));
   // Provider levels are bucketed before rendering: the raw ladder printed the same
@@ -374,7 +375,7 @@ test("trade hub does not claim unsupported leverage, liquidity or execution avai
   assert.ok(hub.includes('to="/earn"'));
   const perp = fs.readFileSync(path.join(root, "features/pages/ContractPage.tsx"), "utf8");
   const seconds = fs.readFileSync(path.join(root, "features/pages/SecondsPage.tsx"), "utf8");
-  assert.ok(perp.includes("marketsFallback") && perp.includes("disabled={busy || marketsFallback"));
+  assert.ok(perp.includes("marketsFallback") && perp.includes("disabled={busy || actionBusy || marketsFallback"));
   assert.ok(seconds.includes("policy?.actions_enabled === true"));
 });
 

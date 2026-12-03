@@ -1924,5 +1924,12 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "No pudimos confirmar si la orden fue aceptada. Revisa «Órdenes abiertas» y «Posiciones» antes de enviar otra.",
   "Technical details": "Detalles técnicos",
   "Request reference": "Referencia de la solicitud",
+  "Perpetual cancel result is unconfirmed. Check open orders before retrying.": "La cancelación no está confirmada. Revisa las órdenes abiertas antes de reintentar.",
+  "Perpetual close-position result is unconfirmed. Check positions before retrying.": "El cierre no está confirmado. Revisa las posiciones antes de reintentar.",
+  "Close request was rejected. Check your positions.": "Se rechazó la solicitud de cierre. Revisa tus posiciones.",
+  "This browser cannot safely save the request. Nothing was sent.": "El navegador no pudo guardar la solicitud de forma segura. No se envió nada.",
+  "Close order filled, but a position remains. Check Positions.": "La orden de cierre se ejecutó, pero queda una posición abierta. Revisa tus posiciones.",
+  "Position closed.": "Posición cerrada.",
+  "Order cancellation confirmed in order history.": "Cancelación confirmada en el historial de órdenes.",
   "Reference depth": "Profundidad de referencia"
 }
