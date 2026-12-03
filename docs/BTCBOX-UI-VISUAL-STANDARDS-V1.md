@@ -250,7 +250,7 @@ npm run test:e2e --prefix frontend -- -g "continuous responsive sweep /convert"
 | `/home` | Dashboard | — | `tone-home` |
 | `/markets` | 行情 | — | `tone-market` |
 | `/trade` | 交易重定向 | — | 跳转到默认交易对，无独立页面 |
-| `/trade/:symbol` | 现货终端 | — | 全宽锁定视口，不受 `PageFrame` 约束 |
+| `/trade/:symbol` | 现货终端 | 手机在价格区下方切换盘口与页内图表，保留当前订单输入；访客仅在下单区显示一个登录按钮 | 全宽锁定视口，不受 `PageFrame` 约束 |
 | `/mobile-terminal` | 移动交易终端 | — | 独立全屏布局 |
 | `/trade-hub` | 交易入口 | — | |
 | `/chart/:symbol` | K 线 | — | |

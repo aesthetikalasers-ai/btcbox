@@ -744,44 +744,25 @@ async function assertPageAtWidth(
     await expect(buySide).toHaveAttribute("aria-pressed", "false");
     await expect(orderForm.locator(".spot-submit")).toContainText("Sell BTC");
 
-    const chartTrigger = page.locator("#trade-chart-open");
-    await expect(chartTrigger, "Phone spot trading must expose the chart drawer trigger.").toBeVisible();
-    await chartTrigger.click();
+    const chartTrigger = page.getByRole("button", { name: "Price chart", exact: true });
+    const bookTrigger = page.getByRole("button", { name: "Order book", exact: true });
     const chartRegion = page.getByRole("region", { name: "Price chart" });
-    await expect(chartRegion, "The mobile K-line drawer must be mounted.").toBeVisible();
-    const drawerPanel = page.locator(".trade-drawer-panel");
-    await expect.poll(
-      async () => (await drawerPanel.boundingBox())?.height ?? 0,
-      { message: "The K-line drawer must expand after the trigger is pressed.", timeout: 5000 },
-    ).toBeGreaterThan(44);
-    const chartViewport = drawerPanel.locator(":scope > .relative").last();
-    await expect.poll(async () => {
-      const box = await chartViewport.boundingBox();
-      return box ? box.width * box.height : 0;
-    }, { message: "The expanded mobile chart container must have non-zero dimensions." }).toBeGreaterThan(0);
-    const drawerCanvas = drawerPanel.locator("canvas").first();
-    await expect.poll(() => drawerPanel.locator("canvas").count(), {
-      message: "lightweight-charts must mount a canvas in the expanded mobile drawer.",
-    }).toBeGreaterThan(0);
-    await expect.poll(async () => {
-      const box = await drawerCanvas.boundingBox();
-      return box ? box.width * box.height : 0;
-    }, { message: "The mobile chart canvas must have non-zero rendered dimensions." }).toBeGreaterThan(0);
-    await chartRegion.getByRole("button", { name: "Collapse chart" }).first().click();
-    await expect.poll(
-      async () => (await drawerPanel.boundingBox())?.height ?? Number.POSITIVE_INFINITY,
-      { message: "The K-line drawer must collapse cleanly.", timeout: 5000 },
-    ).toBeLessThanOrEqual(50);
-    await chartRegion.getByRole("button", { name: "Expand chart" }).click();
-    await expect.poll(
-      async () => (await drawerPanel.boundingBox())?.height ?? 0,
-      { message: "The K-line drawer must reopen without stale state.", timeout: 5000 },
-    ).toBeGreaterThan(44);
-    await expect.poll(() => drawerPanel.locator("canvas").count()).toBeGreaterThan(0);
-    await chartRegion.getByRole("button", { name: "Collapse chart" }).first().click();
-    await expect.poll(
-      async () => (await drawerPanel.boundingBox())?.height ?? Number.POSITIVE_INFINITY,
-    ).toBeLessThanOrEqual(50);
+    const quantity = orderForm.getByRole("textbox", { name: "Quantity · BTC" });
+    await quantity.fill("0.015");
+    for (let pass = 0; pass < 2; pass++) {
+      await chartTrigger.click();
+      await expect(chartTrigger).toHaveAttribute("aria-pressed", "true");
+      await expect(chartRegion).toBeVisible();
+      await expect(chartRegion.locator("canvas").first()).toBeVisible();
+      await expect(workspace).toBeHidden();
+      await expect(page.locator(".trade-drawer-root")).toHaveCount(0);
+      await bookTrigger.click();
+      await expect(bookTrigger).toHaveAttribute("aria-pressed", "true");
+      await expect(chartRegion).toBeHidden();
+      await expect(workspace).toBeVisible();
+      await expect(sellSide).toHaveAttribute("aria-pressed", "true");
+      await expect(quantity).toHaveValue("0.015");
+    }
   }
 
   await page.evaluate(() => document.fonts.ready);

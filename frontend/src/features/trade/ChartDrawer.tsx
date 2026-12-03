@@ -43,7 +43,7 @@ function snapHeights(): { collapsed: number; expanded: number; max: number } {
  * handle can be dragged between the two; tapping the collapsed bar expands it.
  * Candlesticks are rendered with lightweight-charts v5 from the BTCBOX candle API.
  */
-export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", open, onOpenChange }: { symbol?: string; marketType?: "spot" | "perpetual"; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", open, onOpenChange, inline = false }: { symbol?: string; marketType?: "spot" | "perpetual"; open?: boolean; onOpenChange?: (open: boolean) => void; inline?: boolean }) {
   const { t } = useI18n();
   const [snap, setSnap] = useState<Snap>("collapsed");
   const [timeframe, setTimeframe] = useState<TimeframeKey>("Line");
@@ -61,16 +61,19 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
   const chartInterval = timeframe === "Line" ? "1m" : timeframe;
 
   useEffect(() => {
+    if (inline) return;
     if (open === true) setSnap("expanded");
     else if (open === false) setSnap("collapsed");
-  }, [open]);
+  }, [open, inline]);
 
   const [heights, setHeights] = useState(snapHeights);
   useEffect(() => {
+    if (inline) return;
     const updateHeights = () => setHeights(snapHeights());
     window.addEventListener("resize", updateHeights);
     return () => window.removeEventListener("resize", updateHeights);
-  }, []);
+  }, [inline]);
+  const chartVisible = inline ? open === true : snap === "expanded";
   const collapsed = snap === "collapsed" && dragHeight === null;
   const renderedHeight = dragHeight ?? heights[snap];
 
@@ -107,9 +110,12 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
     return () => { chart.remove(); chartRef.current = null; seriesRef.current = null; };
   }, []);
 
+  const shouldLoad = !inline || chartVisible;
+
   // Load only provider-verified candles. An unavailable/empty response is
   // rendered as an explicit error state; this component never creates sample data.
   useEffect(() => {
+    if (!shouldLoad) return;
     let cancelled = false;
     const controller = new AbortController();
     setChartLoading(true);
@@ -124,12 +130,12 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
       })
       .finally(() => { if (!cancelled) setChartLoading(false); });
     return () => { cancelled = true; controller.abort(); };
-  }, [pairSymbol, chartInterval, retryTick]);
+  }, [pairSymbol, chartInterval, retryTick, shouldLoad]);
 
   // Refresh while the mobile chart is expanded. Requests are serialized and
   // aborted on close, pair change, or unmount.
   useEffect(() => {
-    if (snap !== "expanded") return;
+    if (!chartVisible) return;
     let cancelled = false;
     let refreshing = false;
     let pending: AbortController | undefined;
@@ -149,7 +155,7 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
     };
     const timer = window.setInterval(refresh, 30000);
     return () => { cancelled = true; pending?.abort(); window.clearInterval(timer); };
-  }, [pairSymbol, chartInterval, snap]);
+  }, [pairSymbol, chartInterval, chartVisible]);
   // (Re)build series + data when candles or timeframe change.
   useEffect(() => {
     const chart = chartRef.current;
@@ -225,6 +231,40 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
     onOpenChange?.(next === "expanded");
     return next;
   });
+
+  const chartBody = (visible: boolean) => (
+    <div className="relative min-h-0 flex-1">
+      <div ref={containerRef} className="absolute inset-0" />
+      {visible && marketType === "perpetual" && candles.length > 0 ? (
+        <div className="pointer-events-none absolute left-2 top-1 z-10 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-brand-text-muted">
+          {t("Source")}: {candles[candles.length - 1].source || "—"} · {new Date(candles[candles.length - 1].time).toLocaleTimeString()}
+        </div>
+      ) : null}
+      {visible && (chartLoading ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-brand-text-muted" role="status">{t("Loading…")}</div>
+      ) : chartError ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-brand-surface/80 px-4 text-center text-xs text-brand-danger" role="alert">
+          <span>{t(chartError)}</span>
+          <button type="button" className="min-h-9 rounded-md border border-brand-border px-3 text-brand-text" onClick={() => setRetryTick((value) => value + 1)}>{t("Retry")}</button>
+        </div>
+      ) : !candles.length ? (
+        <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-brand-text-muted" role="status">{t("No verified candle data is available for this market.")}</div>
+      ) : null)}
+    </div>
+  );
+
+  if (inline) return (
+    <section id="trade-mobile-chart" className="spot-mobile-chart" aria-label={t("Price chart")} hidden={!chartVisible}>
+      <div className="spot-mobile-timeframes" role="group" aria-label={t("Chart")}>
+        {TIMEFRAMES.map((tf) => (
+          <button key={tf.key} type="button" aria-pressed={timeframe === tf.key} onClick={() => setTimeframe(tf.key)}>
+            {tf.key === "Line" ? t("Line") : tf.label}
+          </button>
+        ))}
+      </div>
+      {chartBody(chartVisible)}
+    </section>
+  );
 
   return (
     <div className={cn("trade-drawer-root", marketType === "perpetual" ? "trade-drawer-root--perpetual" : "trade-drawer-root--spot", isDragging && "is-dragging")} role="region" aria-label={t("Price chart")}>
@@ -316,30 +356,7 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
           </>
         )}
 
-        {/* Chart body — container always mounted so lightweight-charts initializes on
-            mobile (which starts collapsed); it has zero height when collapsed. */}
-        <div className="relative min-h-0 flex-1">
-          <div ref={containerRef} className="absolute inset-0" />
-          {!collapsed && candles.length > 0 ? (
-            <div className="pointer-events-none absolute left-2 top-1 z-10 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-brand-text-muted">
-              {t("Source")}: {candles[candles.length - 1].source || "—"} · {new Date(candles[candles.length - 1].time).toLocaleTimeString()}
-            </div>
-          ) : null}
-          {!collapsed && (
-            <>
-              {chartLoading ? (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-brand-text-muted" role="status">{t("Loading…")}</div>
-              ) : chartError ? (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-brand-surface/80 px-4 text-center text-xs text-brand-danger" role="alert">
-                  <span>{t(chartError)}</span>
-                  <button type="button" className="min-h-9 rounded-md border border-brand-border px-3 text-brand-text" onClick={() => setRetryTick((value) => value + 1)}>{t("Retry")}</button>
-                </div>
-              ) : !candles.length ? (
-                <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-brand-text-muted" role="status">{t("No verified candle data is available for this market.")}</div>
-              ) : null}
-            </>
-          )}
-        </div>
+        {chartBody(!collapsed)}
       </div>
     </div>
   );
