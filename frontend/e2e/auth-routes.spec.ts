@@ -531,8 +531,7 @@ test("My account keeps keyboard focus on Orders while the profile fails and reco
   await main.focus();
   await page.keyboard.press("Tab");
   await expect(orders).toBeFocused();
-  await expect(orders).toHaveCSS("outline-style", "none");
-  expect(await orders.evaluate(link => getComputedStyle(link).boxShadow)).not.toBe("none");
+  await expect(orders).toHaveCSS("box-shadow", /inset/);
 
   failProfile();
   await expect(main.getByRole("alert").filter({ hasText: "Account profile is temporarily unavailable." })).toBeVisible();
@@ -542,6 +541,11 @@ test("My account keeps keyboard focus on Orders while the profile fails and reco
   await expect(main.getByText("qa_user", { exact: true })).toBeVisible();
   await expect(orders).toHaveCount(1);
   await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Address book", "Support"]);
+  await orders.focus();
+  await page.keyboard.press("Tab");
+  const addressBook = main.getByRole("link", { name: "Address book", exact: true });
+  await expect(addressBook).toBeFocused();
+  await expect(addressBook).toHaveCSS("box-shadow", /inset/);
 });
 
 test("My account security shortcuts focus the matching setting without opening a form @routing", async ({ page }) => {
