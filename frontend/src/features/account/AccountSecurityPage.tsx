@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, ChevronRight, Copy, Lock, ShieldCheck, Smartphone, Wallet, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -31,6 +31,9 @@ function localizedAuthError(message: string, t: (key: string) => string) {
 export function AccountSecurityPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { hash, key: locationKey } = useLocation();
+  const loginMethodsHeading = useRef<HTMLHeadingElement>(null);
+  const twoFactorButton = useRef<HTMLButtonElement>(null);
   const { status, busy, error, notice, email, googleEnabled, ethereumWallets, identityLinkSourceVerified, identityLinkNeedsTwoFactor, reauthenticateIdentityLinkWithGoogle, reauthenticateIdentityLinkWithWeb3, completeIdentityLinkReauthTwoFactor, linkGoogleIdentity, linkWeb3Identity, setSupabaseLoginPassword } = useAuth();
   const [account, setAccount] = useState<AccountSnapshot | null>(null);
   const { openAuthDialog } = useAuthDialog();
@@ -56,6 +59,19 @@ export function AccountSecurityPage() {
     });
     return () => { active = false; };
   }, [status, notice]);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const target = hash === "#login-methods" ? loginMethodsHeading.current
+      : hash === "#two-factor" ? twoFactorButton.current : null;
+    if (!target) return;
+    // Let the shell reset its scroll first and leave any security action to the user.
+    const frame = requestAnimationFrame(() => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, locationKey, status]);
 
   if (status === "loading") return <PageFrame title={t("Security settings")} tone="account" backTo="/me"><div role="status" aria-live="polite" className="mx-auto flex min-h-[40vh] items-center justify-center text-sm text-brand-text-muted">{t("Loading account security…")}</div></PageFrame>;
   // Local development opens the page so the layout can be edited; a production
@@ -139,7 +155,7 @@ export function AccountSecurityPage() {
 
       {/* 2. Login methods */}
       <div>
-        <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-brand-text-muted">{t("Login methods")}</h2>
+        <h2 id="login-methods" ref={loginMethodsHeading} tabIndex={-1} className="px-1 text-xs font-semibold uppercase tracking-wider text-brand-text-muted">{t("Login methods")}</h2>
         <div className="mt-2 overflow-hidden rounded-2xl border border-white/[0.06] bg-brand-surface divide-y divide-white/[0.05]">
           {methodRows.map((row) => (
             <button key={row.key} type="button" onClick={row.linked ? undefined : row.onLink} className="flex h-14 w-full items-center justify-between px-4 text-left transition-colors hover:bg-white/[0.02]">
@@ -176,7 +192,7 @@ export function AccountSecurityPage() {
               <ChevronRight className="h-4 w-4 text-brand-text-muted" />
             </span>
           </button>
-          <button type="button" onClick={() => openSheet("2fa")} className="flex h-14 w-full items-center justify-between px-4 text-left transition-colors hover:bg-white/[0.02]">
+          <button id="two-factor" ref={twoFactorButton} type="button" onClick={() => openSheet("2fa")} className="flex h-14 w-full items-center justify-between px-4 text-left transition-colors hover:bg-white/[0.02]">
             <span className="flex items-center gap-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-teal/10 text-brand-teal"><ShieldCheck className="h-4 w-4" /></span>
               <span className="text-sm font-medium text-brand-text">{t("Two-factor authentication (2FA)")}</span>
