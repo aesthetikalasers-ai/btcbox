@@ -255,6 +255,25 @@ test("trade interaction QA perpetual risk belongs to its holding on both layouts
     const risks = page.getByTestId("perp-position-risk").filter({ visible: true });
     await expect(risks).toHaveCount(4);
     await expect(page.getByTestId("perp-position-leverage").filter({ visible: true })).toHaveText(["10×"]);
+    const fields = page.getByTestId("perp-position-fields").filter({ visible: true }).first();
+    const boxes = await fields.locator(":scope > div").evaluateAll((cells) => cells.map((cell) => {
+      const box = cell.getBoundingClientRect();
+      const value = cell.lastElementChild!.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, valueY: value.y };
+    }));
+    expect(boxes).toHaveLength(5);
+    if (width < 1280) {
+      expect(boxes.slice(0, 3).map((box) => box.y)).toEqual(Array(3).fill(boxes[0].y));
+      expect(boxes.slice(0, 3).map((box) => box.valueY)).toEqual(Array(3).fill(boxes[0].valueY));
+      expect(boxes[3].y).toBeGreaterThan(boxes[0].y);
+      expect(boxes[4].y).toBe(boxes[3].y);
+      expect(boxes[4].width).toBeCloseTo(boxes[3].width, 1);
+      const riskCells = await risks.first().locator(":scope > div").evaluateAll((cells) =>
+        cells.map((cell) => cell.getBoundingClientRect().x));
+      expect(riskCells).toEqual(boxes.slice(3).map((box) => box.x));
+    } else {
+      expect(boxes.map((box) => box.y)).toEqual(Array(5).fill(boxes[0].y));
+    }
     await expect(risks.nth(0)).toContainText("7.69%");
     await expect(risks.nth(1).getByText("0%", { exact: true })).toBeVisible();
     await expect(risks.nth(2).getByText("0%", { exact: true })).toBeVisible();

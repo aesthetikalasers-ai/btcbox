@@ -843,16 +843,16 @@ export function ContractPage() {
               </div>
               {sideBadge(pos.side, t)}
             </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 font-mono min-[370px]:grid-cols-3 xl:grid-cols-5">
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Size")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.quantity, locale, 6)}</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Entry price")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.entry_price, locale)}</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Mark price")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.mark_price, locale)}</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Isolated margin")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.isolated_margin, locale)} USDT</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Unrealized PnL")}</span><span className={cn("bf-tabular font-bold", upnl.className)}>{upnl.text} USDT</span></div>
+            <div data-testid="perp-position-fields" className="grid grid-cols-6 gap-x-3 gap-y-2.5 font-mono xl:grid-cols-5">
+              <div className="col-span-2 max-xl:grid max-xl:min-w-0 max-xl:grid-rows-[1fr_auto] max-xl:gap-y-0.5 max-xl:[overflow-wrap:anywhere] xl:col-span-1"><span className="block text-[10px] text-brand-text-muted">{t("Size")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.quantity, locale, 6)}</span></div>
+              <div className="col-span-2 max-xl:grid max-xl:min-w-0 max-xl:grid-rows-[1fr_auto] max-xl:gap-y-0.5 max-xl:[overflow-wrap:anywhere] xl:col-span-1"><span className="block text-[10px] text-brand-text-muted">{t("Entry price")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.entry_price, locale)}</span></div>
+              <div className="col-span-2 max-xl:grid max-xl:min-w-0 max-xl:grid-rows-[1fr_auto] max-xl:gap-y-0.5 max-xl:[overflow-wrap:anywhere] xl:col-span-1"><span className="block text-[10px] text-brand-text-muted">{t("Mark price")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.mark_price, locale)}</span></div>
+              <div className="col-span-3 max-xl:grid max-xl:min-w-0 max-xl:grid-rows-[1fr_auto] max-xl:gap-y-0.5 max-xl:[overflow-wrap:anywhere] xl:col-span-1"><span className="block text-[10px] text-brand-text-muted">{t("Isolated margin")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.isolated_margin, locale)} USDT</span></div>
+              <div className="col-span-3 max-xl:grid max-xl:min-w-0 max-xl:grid-rows-[1fr_auto] max-xl:gap-y-0.5 max-xl:[overflow-wrap:anywhere] xl:col-span-1"><span className="block text-[10px] text-brand-text-muted">{t("Unrealized PnL")}</span><span className={cn("bf-tabular font-bold", upnl.className)}>{upnl.text} USDT</span></div>
             </div>
-            <div data-testid="perp-position-risk" role="group" aria-label={t("Position risk")} className="grid grid-cols-2 gap-x-2 border-t border-brand-border/50 pt-2.5 font-mono">
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Liquidation price")}</span><span className="bf-tabular font-medium text-brand-danger">{liquidationEstimate}</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("To liquidation")}</span><span className={cn("bf-tabular font-medium", distanceToLiquidationPct === 0 ? "text-brand-danger" : "text-brand-text")}>{riskPct(distanceToLiquidationPct)}</span></div>
+            <div data-testid="perp-position-risk" role="group" aria-label={t("Position risk")} className="grid grid-cols-2 gap-x-3 border-t border-brand-border/50 pt-2.5 font-mono xl:gap-x-2">
+              <div className="max-xl:grid max-xl:min-w-0 max-xl:grid-rows-[1fr_auto] max-xl:gap-y-0.5 max-xl:[overflow-wrap:anywhere]"><span className="block text-[10px] text-brand-text-muted">{t("Liquidation price")}</span><span className="bf-tabular font-medium text-brand-danger">{liquidationEstimate}</span></div>
+              <div className="max-xl:grid max-xl:min-w-0 max-xl:grid-rows-[1fr_auto] max-xl:gap-y-0.5 max-xl:[overflow-wrap:anywhere]"><span className="block text-[10px] text-brand-text-muted">{t("To liquidation")}</span><span className={cn("bf-tabular font-medium", distanceToLiquidationPct === 0 ? "text-brand-danger" : "text-brand-text")}>{riskPct(distanceToLiquidationPct)}</span></div>
             </div>
             {rpnl ? (
               <div className="flex items-center justify-between border-t border-brand-border/40 pt-2 font-mono">
