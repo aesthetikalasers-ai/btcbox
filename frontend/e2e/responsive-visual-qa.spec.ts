@@ -417,7 +417,8 @@ async function assertPageAtWidth(
     await expect(page.getByRole("region", { name: "Quick access" })).toBeVisible();
   }
   if (route.path === "/markets") {
-    await expect(page.getByText("No market pairs are currently available.", { exact: true })).toBeVisible();
+    // This visual fixture has no valid market snapshot, not a verified empty category.
+    await expect(page.getByText("Market unavailable", { exact: true })).toBeVisible();
   }
   if (route.path === "/assets") {
     const list = page.getByTestId("asset-balance-list");
