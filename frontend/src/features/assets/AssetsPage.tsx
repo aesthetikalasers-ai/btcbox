@@ -66,8 +66,6 @@ export function AssetsPage() {
     } catch { /* The toggle still works when session storage is unavailable. */ }
   }
 
-  const displayBalance = (value: string | number) => balanceHidden ? BALANCE_MASK : formatDecimalAmount(value, numberLocale);
-
   async function load() {
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -203,9 +201,9 @@ export function AssetsPage() {
                     <p className="mt-0.5 truncate text-[11px] text-brand-text-muted">{coinName ? t(coinName) : coin}</p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="font-mono text-sm font-bold tabular-nums text-brand-text">{displayBalance(balance.free)}</p>
-                    <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{t("In orders")}: {displayBalance(balance.frozen)}</p>
-                    {balance.valuation_available === true && balance.usdt !== undefined ? <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{displayBalance(balance.usdt)} USDT</p> : null}
+                    <p className="font-mono text-sm font-bold tabular-nums text-brand-text">{balanceHidden ? BALANCE_MASK : formatDecimalAmount(balance.free, numberLocale)}</p>
+                    <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{t("In orders")}: {balanceHidden ? BALANCE_MASK : formatDecimalAmount(balance.frozen, numberLocale)}</p>
+                    {balance.valuation_available === true && balance.usdt !== undefined ? <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{balanceHidden ? BALANCE_MASK : formatDecimalAmount(balance.usdt, numberLocale)} USDT</p> : null}
                   </div>
                 </div>
                 <div className="mt-2.5 flex justify-end gap-2">

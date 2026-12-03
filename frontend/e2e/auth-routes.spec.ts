@@ -616,13 +616,14 @@ test("asset privacy hides the total and every row amount through a tab refresh @
   await page.route("**/api/account", route => route.fulfill({ json: {
     ...authenticatedAccountFixture,
     totalUsdt: "432.10", valuation_complete: true, unpriced_assets: [],
+    balances: { ...authenticatedAccountFixture.balances, BTC: { ...authenticatedAccountFixture.balances.BTC, free: "0.123456789012345678" } },
   } }));
   await page.goto("/assets");
 
   const total = page.getByRole("region", { name: "Estimated total value" });
   const balances = page.getByTestId("asset-balance-list");
   const toggle = total.getByRole("button", { name: "Toggle balance visibility" });
-  const rawAmounts = ["432.10", "125.50", "10.00", "0.002"];
+  const rawAmounts = ["432.10", "125.50", "10.00", "0.123456789012345678"];
 
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(total.getByText("432.10", { exact: true })).toBeVisible();
@@ -630,6 +631,7 @@ test("asset privacy hides the total and every row amount through a tab refresh @
   await expect(balances.getByText("125.50", { exact: true })).toBeVisible();
   await expect(balances.getByText("In orders: 10.00", { exact: true })).toBeVisible();
   await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
+  await expect(balances.getByText("0.123456789012345678", { exact: true })).toBeVisible();
 
   await toggle.click();
   for (const phase of ["immediate", "reload"] as const) {
@@ -649,7 +651,7 @@ test("asset privacy hides the total and every row amount through a tab refresh @
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(total.getByText("432.10", { exact: true })).toBeVisible();
   await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
-  await expect(balances.getByText("0.002", { exact: true })).toBeVisible();
+  await expect(balances.getByText("0.123456789012345678", { exact: true })).toBeVisible();
 });
 
 test("mobile asset and account pages keep balances readable and copy controls touch-sized @routing", async ({ page }) => {
