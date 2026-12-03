@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState, type FormEvent } from "react";
+﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "@radix-ui/react-dialog";
 import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, Inbox, Minus, Plus, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
@@ -146,6 +146,11 @@ export function ContractPage() {
   const [closePosition, setClosePosition] = useState(false);
   const [leveragePills, setLeveragePills] = useState<number>(10);
   const [busy, setBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionRefresh, setActionRefresh] = useState(0);
+  const actionLock = useRef(false);
+  const [actionFeedback, setActionFeedback] = useState<{ message: string; kind: "status" | "alert" } | null>(null);
+  const [accountUid, setAccountUid] = useState("");
   const [submitError, setSubmitError] = useState("");
   /** Idempotency key of the last unconfirmed request, shown only on demand. */
   const [submitFailure, setSubmitFailure] = useState<{ reference: string } | null>(null);
@@ -343,19 +348,26 @@ export function ContractPage() {
   // synthetic demo account when DEMO_PREVIEW_ACTIVE is set). Never blocks the
   // rest of the terminal: on failure we keep the previous value / show a dash.
   useEffect(() => {
+    if (status !== "authenticated") {
+      setAccountUid("");
+      setAvailableUsdt(null);
+      setActionFeedback(null);
+      return;
+    }
     const controller = new AbortController();
     getAccount(controller.signal)
       .then((snapshot) => {
         if (controller.signal.aborted) return;
+        setAccountUid(snapshot.uid || "");
         const usdt: AccountBalance | undefined = snapshot.balances?.USDT;
         const free = usdt ? Number(usdt.free) : NaN;
         setAvailableUsdt(Number.isFinite(free) ? free : null);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAvailableUsdt(null);
+        if (!controller.signal.aborted) { setAccountUid(""); setAvailableUsdt(null); }
       });
     return () => controller.abort();
-  }, []);
+  }, [status]);
 
   // Countdown is shown only when the backend supplies the actual next funding time.
   useEffect(() => {
@@ -412,7 +424,7 @@ export function ContractPage() {
       if (!controller.signal.aborted) { setOrderHistory([]); setHistoryError(t("Unable to load order history. Refresh to try again.")); }
     });
     return () => controller.abort();
-  }, [status, reload, submitOk, t]);
+  }, [status, reload, actionRefresh, submitOk, t]);
 
   useEffect(() => {
     if (status !== "authenticated" || !symbol || (tab !== "trades" && tab !== "funding")) return;
@@ -473,7 +485,7 @@ export function ContractPage() {
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (status !== "authenticated" || !selectedMarket || busy) return;
+    if (status !== "authenticated" || !selectedMarket || busy || actionLock.current) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const clickedSide = submitter instanceof HTMLButtonElement ? submitter.value : "";
     const requestedSide = clickedSide === "buy" || clickedSide === "sell" ? clickedSide : side;
@@ -533,18 +545,80 @@ export function ContractPage() {
     }
   }
 
-  async function cancelOrder(orderId: string) {
+  async function runPositionAction(action: { kind: "cancel"; orderId: string } | { kind: "close"; position: PerpPosition }) {
+    if (status !== "authenticated" || !accountUid || busy || actionLock.current) return;
+    actionLock.current = true;
+    setActionBusy(true);
+    setActionFeedback(null);
+    const cancel = action.kind === "cancel";
+    const target = cancel ? action.orderId : action.position.position_id;
+    // A retry in this tab cannot turn into a new instruction, even after a
+    // refresh. Close keys belong to a position ID, never to a symbol alone.
+    const storageKey = `btcbox.perp.action.v1.${encodeURIComponent(accountUid)}.${action.kind}.${encodeURIComponent(target)}`;
+    const pending = cancel
+      ? "Perpetual cancel result is unconfirmed. Check open orders before retrying."
+      : "Perpetual close-position result is unconfirmed. Check positions before retrying.";
+    const rejected = cancel
+      ? "Cancellation was rejected. Check the order status."
+      : "Close request was rejected. Check your positions.";
+    const feedback = (message: string, kind: "status" | "alert" = "alert") => setActionFeedback({ message, kind });
+    const clear = () => { try { window.sessionStorage.removeItem(storageKey); } catch { /* retaining the key is safer than a new request */ } };
+    let retry = false;
+    let acknowledged = false;
     try {
-      await cancelPerpOrder({ orderId, clientCancelId: window.crypto.randomUUID() });
-      setReload((n) => n + 1);
-    } catch { /* surfaced through the next refresh */ }
-  }
-
-  async function closePos(posSymbol: string) {
-    try {
-      await closePerpPosition({ symbol: posSymbol, clientOrderId: window.crypto.randomUUID() });
-      setReload((n) => n + 1);
-    } catch { /* surfaced through the next refresh */ }
+      let requestId: string;
+      try {
+        const saved = window.sessionStorage.getItem(storageKey);
+        retry = saved !== null;
+        if (saved !== null && !/^[A-Za-z0-9_-]{16,100}$/.test(saved)) throw new Error("Invalid saved request");
+        requestId = saved ?? window.crypto.randomUUID();
+        if (!retry) window.sessionStorage.setItem(storageKey, requestId);
+      } catch {
+        feedback("This browser cannot safely save the request. Nothing was sent.");
+        return;
+      }
+      const result = cancel
+        ? await cancelPerpOrder({ orderId: action.orderId, clientCancelId: requestId })
+        : await closePerpPosition({ symbol: action.position.symbol, clientOrderId: requestId });
+      acknowledged = true;
+      const history = await getPerpOrderHistory();
+      const row = history.find((item) => item.order_id === (cancel ? action.orderId : result.order_id));
+      const state = row?.status.toLowerCase();
+      if (cancel && (state === "cancelled" || state === "canceled")) {
+        setOpenOrders((orders) => orders.filter((item) => item.order_id !== action.orderId));
+        clear();
+        feedback("Order cancellation confirmed in order history.", "status");
+      } else if (cancel && (state === "filled" || state === "rejected")) {
+        clear();
+        feedback("The order is closed, but cancellation was not confirmed. Check order history.");
+      } else if (!cancel && state === "filled") {
+        const latest = await getPerpPositions();
+        setPositions(latest);
+        const remains = latest.some((item) => item.symbol === action.position.symbol && item.side === action.position.side);
+        clear();
+        feedback(remains ? "Close order filled, but a position remains. Check Positions." : "Position closed.", "status");
+      } else if (!cancel && (state === "cancelled" || state === "canceled" || state === "rejected")) {
+        clear();
+        feedback(rejected);
+      } else {
+        feedback(pending);
+      }
+    } catch (reason) {
+      const definite = reason instanceof ApiError &&
+        (reason.status === 400 || reason.status === 401 || reason.status === 403 ||
+         reason.code === "PERPETUAL_ENGINE_UNAVAILABLE" || reason.code === "NO_POSITION");
+      if (!acknowledged && !retry && definite) {
+        clear();
+        feedback(rejected);
+      } else {
+        // A rejection of a retry cannot prove the earlier request failed.
+        feedback(pending);
+      }
+    } finally {
+      setActionRefresh((value) => value + 1);
+      actionLock.current = false;
+      setActionBusy(false);
+    }
   }
 
   const tabs: Array<[Tab, string]> = [
@@ -567,6 +641,12 @@ export function ContractPage() {
     </div>
   );
 
+
+  const actionFeedbackView = (actionBusy || actionFeedback) ? (
+    <p role={actionFeedback?.kind ?? "status"} className={cn("my-2 rounded-md border border-brand-border px-3 py-2 text-xs", actionFeedback?.kind === "alert" ? "text-brand-danger" : "text-brand-text-secondary")}>
+      {actionFeedback ? t(actionFeedback.message) : t("Submitting…")}
+    </p>
+  ) : null;
 
   const positionsBody = positionsLoading ? <TableSkeleton rows={2} /> : positionsError ? (
     <p className="p-4 text-sm text-brand-danger" role="alert">{positionsError}</p>
@@ -600,7 +680,7 @@ export function ContractPage() {
                 <span className={cn("bf-tabular font-bold", rpnl.className)}>{rpnl.text} USDT</span>
               </div>
             ) : null}
-            <Button size="sm" variant="outline" className="h-10 w-full border-brand-danger/40 text-xs font-semibold text-brand-danger hover:bg-brand-danger/10" onClick={() => void closePos(pos.symbol)}>
+            <Button data-testid="perp-position-close" size="sm" variant="outline" className="h-10 w-full border-brand-danger/40 text-xs font-semibold text-brand-danger hover:bg-brand-danger/10" disabled={actionBusy || busy || !accountUid || positionsLoading} onClick={() => void runPositionAction({ kind: "close", position: pos })}>
               {t("Close position")}
             </Button>
           </div>
@@ -658,7 +738,7 @@ export function ContractPage() {
               <td className="bf-tabular px-2 py-3 text-right font-medium">{money(o.price, locale)}</td>
               <td className="bf-tabular px-2 py-3 text-right font-medium">{money(o.quantity, locale, 6)}</td>
               <td className="px-2 py-3 text-right">
-                <Button size="sm" variant="outline" className="h-8 border-brand-danger/30 px-2 text-[11px] text-brand-danger hover:bg-brand-danger/10" onClick={() => void cancelOrder(o.order_id)}>
+                <Button size="sm" variant="outline" className="h-8 border-brand-danger/30 px-2 text-[11px] text-brand-danger hover:bg-brand-danger/10" disabled={actionBusy || busy || !accountUid || positionsLoading} onClick={() => void runPositionAction({ kind: "cancel", orderId: o.order_id })}>
                   {t("Cancel")}
                 </Button>
               </td>
@@ -855,7 +935,7 @@ export function ContractPage() {
 
           <Button
             type="submit"
-            disabled={busy || marketsFallback || !selectedMarket || (orderType === "limit" && !price) || !quantity}
+            disabled={busy || actionBusy || marketsFallback || !selectedMarket || (orderType === "limit" && !price) || !quantity}
             loading={busy}
             className={cn("min-h-9 w-full text-[11px] font-bold", side === "buy" ? "bg-brand-accent text-[#05201A] hover:bg-brand-accent/90" : "bg-brand-danger text-white hover:bg-brand-danger/90")}
           >
@@ -1022,12 +1102,12 @@ export function ContractPage() {
           标签用「買い/売り」+ 方向图标而不是「ロング（買い）」：93px 宽的半栏放不下
           带括号的长标签，会被截断成「ロング…」。 */}
       <div className="grid grid-cols-2 gap-1">
-        <button type="submit" name="side" value="buy" disabled={busy || marketsFallback}
+        <button type="submit" name="side" value="buy" disabled={busy || actionBusy || marketsFallback}
           className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-success text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
           <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Buy") : t("Close short")}</span>
           <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         </button>
-        <button type="submit" name="side" value="sell" disabled={busy || marketsFallback}
+        <button type="submit" name="side" value="sell" disabled={busy || actionBusy || marketsFallback}
           className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-danger text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
           <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Sell") : t("Close long")}</span>
           <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1195,8 +1275,7 @@ export function ContractPage() {
 
                 {/* 右：Binance 紧凑盘口（顶部对齐；底部预留 36px 折叠条 + 32px 呼吸间距，
                     精度/视图控件在首屏即可点击，不被常驻 K 线折叠条盖住；右侧保留 12px 呼吸边距） */}
-                <div className="flex min-w-0 flex-col justify-start pr-3 pb-[68px] text-[11px] tabular-nums">
-                  <p className="mb-1 text-[9px] leading-tight text-brand-text-muted">{t("Spot reference only — not the perpetual execution book.")}</p>
+                <div role="region" aria-label={t("Reference depth")} className="flex min-w-0 flex-col justify-start pr-3 pb-[68px] text-[11px] tabular-nums">
                   {/* 资金费率上限与下一次结算时间分开显示，避免把上限误读为当前资金费率。 */}
                   <div className="space-y-0.5 pb-1 text-[11px]">
                     <div className="flex items-start justify-between gap-1">
@@ -1313,6 +1392,7 @@ export function ContractPage() {
 
               {/* 持仓 / 委托（下方全宽）：分段页签已含持仓明细 */}
               {!signedOut ? <div className="mt-1 flex flex-1 flex-col">
+                <div className="px-4">{actionFeedbackView}</div>
                 {mobilePositionsAndOrders}
                 {positionsError ? <p className="px-4 text-xs text-brand-danger" role="alert">{positionsError}</p> : null}
               </div> : null}
@@ -1322,14 +1402,13 @@ export function ContractPage() {
               <section aria-label={t("Chart")} className="min-w-0 overflow-hidden rounded-xl border border-brand-border bg-brand-surface xl:min-h-[500px]">
                 <KlinePanel symbol={selectedMarket?.symbol ?? symbol ?? "BTCUSDT"} height={468} />
               </section>
-              <section aria-label={t("Order book")} className="min-w-[300px] overflow-hidden rounded-xl">
-                <p className="mb-1 px-1 text-[10px] leading-tight text-brand-text-muted">{t("Spot reference only — not the perpetual execution book.")}</p>
-                <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={liveDepth.state} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} sourceLabel={t("Spot reference depth")} onPriceSelect={(selectedPrice, selectedSide) => { setOrderType("limit"); if (selectedSide) setSide(selectedSide); setPrice(String(selectedPrice)); }} /></div>
+              <section aria-label={t("Reference depth")} className="min-w-[300px] overflow-hidden rounded-xl">
+                <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={liveDepth.state} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} hideHeading onPriceSelect={(selectedPrice, selectedSide) => { setOrderType("limit"); if (selectedSide) setSide(selectedSide); setPrice(String(selectedPrice)); }} /></div>
               </section>
               <section aria-label={t("Place order")} className="min-w-[350px] overflow-hidden rounded-xl border border-brand-border bg-brand-surface">
                 <div className="max-h-[500px] overflow-y-auto overscroll-contain">{signedOut ? guestOrderEntry : orderEntryCard}</div>
               </section>
-              {!signedOut ? <div className="col-span-full min-w-0">{historyCard}</div> : null}
+              {!signedOut ? <div className="col-span-full min-w-0">{actionFeedbackView}{historyCard}</div> : null}
               {!signedOut ? <div className="col-span-full min-w-0">{positionRiskCard}</div> : null}
             </div>
           </>

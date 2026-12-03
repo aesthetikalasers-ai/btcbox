@@ -50,7 +50,7 @@ function decimalsFor(precision: number): number {
  * Order-book depth panel. It renders only backend/provider depth levels.
  * Missing or stale depth is an unavailable state, never a synthetic book.
  */
-export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", levels = 6, compact = false, midLabel, sourceLabel, onPriceSelect }: { mid?: number; book: DepthLevels | null; streamState?: "idle" | "connecting" | "live" | "degraded" | "closed"; baseAsset?: string; levels?: number; compact?: boolean; midLabel?: string; sourceLabel?: string; onPriceSelect?: (price: number, side?: "buy" | "sell") => void }) {
+export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", levels = 6, compact = false, midLabel, sourceLabel, hideHeading = false, onPriceSelect }: { mid?: number; book: DepthLevels | null; streamState?: "idle" | "connecting" | "live" | "degraded" | "closed"; baseAsset?: string; levels?: number; compact?: boolean; midLabel?: string; sourceLabel?: string; hideHeading?: boolean; onPriceSelect?: (price: number, side?: "buy" | "sell") => void }) {
   const { t, language } = useI18n();
   const numberLocale = localeTags[language] || "en-US";
   const [precision, setPrecision] = useState<number>(0.01);
@@ -96,7 +96,7 @@ export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", leve
     <Card className={cn("border-brand-border bg-brand-surface", compact ? "flex h-full flex-col" : "")}>
       <CardHeader className={cn("flex flex-row items-center justify-between gap-2 pb-2", compact ? "px-3 pt-3" : "")}>
         <div className="flex min-w-0 items-center gap-2">
-          <CardTitle className="text-sm font-semibold tracking-normal">{t("Order book")}</CardTitle>
+          {hideHeading ? null : <CardTitle className="text-sm font-semibold tracking-normal">{t("Order book")}</CardTitle>}
           {sourceLabel ? <span className="shrink-0 rounded border border-brand-border/70 px-1 py-0.5 text-[9px] font-medium leading-none text-brand-text-muted">{sourceLabel}</span> : null}
         </div>
         <div className="flex items-center gap-1">

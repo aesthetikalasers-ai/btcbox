@@ -1924,5 +1924,12 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "无法确认该订单是否已被接受。再次下单前，请先查看「未成交委托」和「持仓」。",
   "Technical details": "技术信息",
   "Request reference": "请求编号",
+  "Perpetual cancel result is unconfirmed. Check open orders before retrying.": "撤单结果待确认，请先查看当前委托再重试。",
+  "Perpetual close-position result is unconfirmed. Check positions before retrying.": "平仓结果待确认，请先查看持仓再重试。",
+  "Close request was rejected. Check your positions.": "平仓请求被拒绝，请查看持仓。",
+  "This browser cannot safely save the request. Nothing was sent.": "浏览器无法安全保存请求，未发送。",
+  "Close order filled, but a position remains. Check Positions.": "平仓单已成交，但仍有持仓，请查看持仓。",
+  "Position closed.": "平仓已确认。",
+  "Order cancellation confirmed in order history.": "订单历史已确认撤单。",
   "Reference depth": "参考深度"
 }

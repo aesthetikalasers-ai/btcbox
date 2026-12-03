@@ -21,7 +21,11 @@ const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
 const TEXT_MUTED = "rgb(166, 176, 189)"; // --color-brand-text-muted #A6B0BD
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>> } = {}) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>>; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+  let cancelled = false;
+  let closeAccepted = false;
+  const openOrder = { order_id: "synthetic-open", symbol: "BTCUSDT", type: "limit", side: "buy", price: "65000", quantity: "0.001", status: "open", leverage: 10 };
+  const openPosition = { position_id: "synthetic-pos", symbol: "BTCUSDT", side: "long", quantity: "0.001", entry_price: "65000", isolated_margin: "6.5", realized_pnl: "0", leverage: 10 };
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     const json = (body: unknown, status = 200) =>
@@ -52,8 +56,25 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
       options.requests.push(route.request().postDataJSON());
       return json({ ok: true, order_id: "synthetic-order", status: "open" });
     }
-    if (pathname === "/api/perpetual/positions") return json({ ok: true, positions: [] });
-    if (pathname === "/api/perpetual/orders") return json({ ok: true, orders: [], has_more: false, next_cursor: null });
+    if (pathname === "/api/perpetual/order" && route.request().method() === "DELETE" && options.actions === "cancel-timeout") {
+      options.requests?.push(route.request().postDataJSON());
+      if (options.requests?.length === 1) return route.abort("timedout");
+      cancelled = true;
+      return json({ ok: true, order_id: openOrder.order_id, status: "cancelled" });
+    }
+    if (pathname === "/api/perpetual/close-position" && options.actions?.startsWith("close-") && route.request().method() === "POST") {
+      options.requests?.push(route.request().postDataJSON());
+      if (options.actions === "close-rejected") return json({ ok: false, code: "CLOSE_REJECTED" }, 400);
+      closeAccepted = true;
+      return json({ ok: true, order_id: "synthetic-close", status: "filled" });
+    }
+    if (pathname === "/api/perpetual/positions")
+      return json({ ok: true, positions: options.actions?.startsWith("close-") && !(closeAccepted && options.actions === "close-success") ? [openPosition] : [] });
+    if (pathname === "/api/perpetual/orders")
+      return json({ ok: true,
+        open: options.actions === "cancel-timeout" && !cancelled ? [openOrder] : [],
+        history: cancelled ? [{ ...openOrder, status: "cancelled" }] : closeAccepted ? [{ ...openOrder, order_id: "synthetic-close", type: "market", side: "sell", status: "filled" }] : [],
+      });
     if (pathname === "/api/perpetual/funding") return json({ ok: true, funding: [] });
     if (pathname === "/api/depth") {
       return json({
@@ -157,7 +178,7 @@ test("trade interaction QA perpetual guests can view reference data without seei
   const entry = workspace.getByRole("button", { name: "Sign in to trade", exact: true });
   await expect(entry).toBeVisible();
   await expect(workspace.locator("form")).toHaveCount(0);
-  await expect(workspace.getByText("Spot reference only — not the perpetual execution book.")).toBeVisible();
+  await expect(workspace.getByText("Spot reference only — not the perpetual execution book.")).toHaveCount(0);
   await expect(workspace.locator('[data-side="ask"]').first()).toBeVisible();
   await expect(page.getByText("Please sign in to view your account data", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -196,3 +217,37 @@ test("trade interaction QA perpetual mobile sends the side on the chosen button"
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]).toMatchObject({ side: "buy", symbol: "BTCUSDT", reduce_only: true, close_position: true });
 });
+
+test("trade interaction QA perpetual cancellation times out, then retry retains the request across refresh", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { requests, actions: "cancel-timeout" });
+  await page.goto("/contract");
+  const openTab = page.getByRole("tab", { name: /^Open orders/ }).filter({ visible: true });
+  await openTab.click();
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true }).filter({ visible: true });
+  await cancel.click();
+  await expect(page.getByText("Perpetual cancel result is unconfirmed. Check open orders before retrying.").filter({ visible: true })).toBeVisible();
+  await page.reload();
+  await openTab.click();
+  await cancel.click();
+  await expect(page.getByText("Order cancellation confirmed in order history.").filter({ visible: true })).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+});
+
+for (const scenario of ["close-success", "close-rejected", "close-still-open"] as const) {
+  test(`trade interaction QA perpetual close reports ${scenario}`, async ({ page }) => {
+    const requests: Array<Record<string, unknown>> = [];
+    await mockEmptyPerpetualWorkspace(page, { requests, actions: scenario });
+    await page.goto("/contract");
+    await page.getByRole("tab", { name: /^Positions/ }).filter({ visible: true }).click();
+    const close = page.getByTestId("perp-position-close").filter({ visible: true });
+    await close.click();
+    const text = scenario === "close-success" ? "Position closed." :
+      scenario === "close-rejected" ? "Close request was rejected. Check your positions." :
+      "Close order filled, but a position remains. Check Positions.";
+    await expect(page.getByText(text, { exact: true }).filter({ visible: true })).toBeVisible();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].symbol).toBe("BTCUSDT");
+  });
+}

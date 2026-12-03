@@ -1924,5 +1924,12 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "注文が受け付けられたか確認できませんでした。新しく注文する前に「未約定注文」と「ポジション」を確認してください。",
   "Technical details": "技術情報",
   "Request reference": "リクエスト参照番号",
+  "Perpetual cancel result is unconfirmed. Check open orders before retrying.": "取消の結果は未確認です。再試行の前に未約定注文をご確認ください。",
+  "Perpetual close-position result is unconfirmed. Check positions before retrying.": "決済の結果は未確認です。再試行の前に保有ポジションをご確認ください。",
+  "Close request was rejected. Check your positions.": "決済リクエストは拒否されました。保有ポジションをご確認ください。",
+  "This browser cannot safely save the request. Nothing was sent.": "ブラウザでリクエストを安全に保存できなかったため、送信しませんでした。",
+  "Close order filled, but a position remains. Check Positions.": "決済注文は約定しましたが、ポジションが残っています。保有ポジションをご確認ください。",
+  "Position closed.": "ポジションを決済しました。",
+  "Order cancellation confirmed in order history.": "注文履歴で取消を確認しました。",
   "Reference depth": "参照板情報"
 }

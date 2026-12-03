@@ -1924,5 +1924,12 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "Không thể xác nhận lệnh đã được chấp nhận hay chưa. Hãy kiểm tra «Lệnh mở» và «Vị thế» trước khi gửi lệnh mới.",
   "Technical details": "Thông tin kỹ thuật",
   "Request reference": "Mã tham chiếu yêu cầu",
+  "Perpetual cancel result is unconfirmed. Check open orders before retrying.": "Chưa xác nhận kết quả hủy lệnh. Hãy kiểm tra lệnh mở trước khi thử lại.",
+  "Perpetual close-position result is unconfirmed. Check positions before retrying.": "Chưa xác nhận kết quả đóng vị thế. Hãy kiểm tra vị thế trước khi thử lại.",
+  "Close request was rejected. Check your positions.": "Yêu cầu đóng vị thế bị từ chối. Hãy kiểm tra vị thế của bạn.",
+  "This browser cannot safely save the request. Nothing was sent.": "Trình duyệt không thể lưu yêu cầu an toàn. Chưa gửi yêu cầu.",
+  "Close order filled, but a position remains. Check Positions.": "Lệnh đóng đã khớp nhưng vẫn còn vị thế. Hãy kiểm tra vị thế.",
+  "Position closed.": "Đã đóng vị thế.",
+  "Order cancellation confirmed in order history.": "Đã xác nhận hủy lệnh trong lịch sử lệnh.",
   "Reference depth": "Độ sâu tham chiếu"
 }
