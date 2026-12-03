@@ -44,7 +44,7 @@ function snapHeights(): { collapsed: number; expanded: number; max: number; phon
  * handle can be dragged between the two; tapping the collapsed bar expands it.
  * Candlesticks are rendered with lightweight-charts v5 from the BTCBOX candle API.
  */
-export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", open, onOpenChange, inline = false, onDockHeightChange }: { symbol?: string; marketType?: "spot" | "perpetual"; open?: boolean; onOpenChange?: (open: boolean) => void; inline?: boolean; onDockHeightChange?: (height: number) => void }) {
+export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", open, onOpenChange, inline = false, inFlow = false }: { symbol?: string; marketType?: "spot" | "perpetual"; open?: boolean; onOpenChange?: (open: boolean) => void; inline?: boolean; inFlow?: boolean }) {
   const { t } = useI18n();
   const dockBodyId = useId();
   const [snap, setSnap] = useState<Snap>("collapsed");
@@ -78,13 +78,10 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
   const chartVisible = inline ? open === true : snap === "expanded";
   const collapsed = snap === "collapsed" && dragHeight === null;
   const isPerpDock = !inline && marketType === "perpetual";
-  const expandedDockHeight = Math.max(160, Math.round(heights.expanded * (heights.phone ? 0.5 : 0.68)));
+  const expandedDockHeight = Math.max(160, Math.round(heights.expanded * (heights.phone ? 0.46 : 0.68)));
   const settledDockHeight = snap === "expanded" ? expandedDockHeight : HEADER_H;
   const renderedHeight = dragHeight ?? (isPerpDock ? settledDockHeight : heights[snap]);
   const dockGesture = useRef<{ id: number; startY: number; moved: boolean } | null>(null);
-  useEffect(() => {
-    if (isPerpDock) onDockHeightChange?.(settledDockHeight);
-  }, [isPerpDock, onDockHeightChange, settledDockHeight]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -274,7 +271,7 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
     const expanded = snap === "expanded";
     const clampDockHeight = (y: number, startY: number) => Math.max(HEADER_H, Math.min(expandedDockHeight, settledDockHeight + startY - y));
     return (
-      <div className={cn("trade-drawer-root trade-drawer-root--perpetual", isDragging && "is-dragging")} role="region" aria-label={t("Price chart")}>
+      <div className={cn("trade-drawer-root trade-drawer-root--perpetual", inFlow && "!static", isDragging && "is-dragging")} role="region" aria-label={t("Price chart")}>
         <div className="trade-drawer-panel !rounded-none !border-brand-border !bg-brand-bg" style={{ height: renderedHeight }}>
           <button type="button" className="trade-drawer-handle relative flex h-11 w-full shrink-0 select-none items-center justify-between px-4 pt-1 text-left text-xs text-brand-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand-accent"
             aria-label={t(expanded ? "Collapse chart" : "Expand chart")} aria-expanded={expanded} aria-controls={dockBodyId}

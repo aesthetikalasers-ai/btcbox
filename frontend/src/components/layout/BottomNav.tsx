@@ -11,13 +11,13 @@ const navLinks = [
   { to: "/me", label: "My", icon: UserRound, exact: true },
 ] as const;
 
-export function BottomNav() {
+export function BottomNav({ inFlow = false }: { inFlow?: boolean } = {}) {
   const { t } = useI18n();
 
   return (
     <nav
       aria-label="Primary navigation"
-      className="bf-bottom-nav md:hidden"
+      className={cn("bf-bottom-nav md:hidden", inFlow && "!static shrink-0")}
       style={{ zIndex: 40 }}
     >
       {navLinks.map(({ to, label, icon: Icon, exact }) => (

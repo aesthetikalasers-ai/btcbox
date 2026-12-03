@@ -20,7 +20,7 @@ const SURFACE_2 = "rgb(18, 22, 28)"; // --color-brand-surface-2 #12161C
 const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; holdingSide?: "long" | "short"; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
   const acceptedOrders = new Set<unknown>();
   let cancelled = false;
   let closeAccepted = false;
@@ -73,7 +73,7 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
       return json({ ok: true, order_id: "synthetic-close", status: "filled" });
     }
     if (pathname === "/api/perpetual/positions")
-      return json({ ok: true, positions: options.actions?.startsWith("close-") && !(closeAccepted && options.actions === "close-success") ? [openPosition] : [] });
+      return json({ ok: true, positions: options.holdingSide ? [{ ...openPosition, side: options.holdingSide }] : options.actions?.startsWith("close-") && !(closeAccepted && options.actions === "close-success") ? [openPosition] : [] });
     if (pathname === "/api/perpetual/orders")
       return json({ ok: true,
         open: options.actions === "cancel-timeout" && !cancelled ? [openOrder] : [],
@@ -286,7 +286,7 @@ test("trade interaction QA perpetual chart dock snaps by touch without resetting
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await swipe(-165);
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(211);
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(194);
   // At the bottom of the page the last holding action must scroll clear of the dock.
   const close = page.getByTestId("perp-position-close").filter({ visible: true });
   await expect(close).toBeVisible();
@@ -306,8 +306,8 @@ test("trade interaction QA perpetual chart dock snaps by touch without resetting
   await expect(page.getByTestId("perp-desktop-terminal").getByRole("region", { name: "Chart", exact: true })).toBeVisible();
 });
 
-test("trade interaction QA perpetual phone market-close stays above the chart dock", async ({ page }) => {
-  await mockEmptyPerpetualWorkspace(page);
+test("trade interaction QA perpetual phone market-close and holdings stay above the chart dock", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page, { holdingSide: "long" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/contract");
   const work = page.getByTestId("perp-mobile-workspace");
@@ -317,15 +317,30 @@ test("trade interaction QA perpetual phone market-close stays above the chart do
   await expect(work.getByRole("textbox", { name: "Quantity", exact: true })).toBeVisible();
   await expect(work.getByRole("textbox", { name: "Initial margin", exact: true })).toHaveCount(0);
   await expect(work.getByText("Open margin", { exact: true })).toHaveCount(0);
+  await expect(work.getByText("Available", { exact: true })).toHaveCount(0);
+  await expect(work.getByRole("button", { name: "Cross", exact: true })).toHaveCount(0);
+  await expect(work.getByTestId("perp-held-long")).toHaveText("0.001 BTC");
+  await expect(work.getByTestId("perp-held-short")).toHaveText("0 BTC");
   const longs = work.getByRole("button", { name: "Close long", exact: true });
   const shorts = work.getByRole("button", { name: "Close short", exact: true });
   await expect(longs).toBeVisible();
   await expect(shorts).toBeVisible();
+  const qty = work.getByRole("textbox", { name: "Quantity", exact: true });
+  await qty.fill("0.002");
+  await expect(longs).toBeDisabled();
+  await qty.fill("0.001");
+  await expect(longs).toBeEnabled();
+  await expect(shorts).toBeDisabled();
   const dock = page.locator(".trade-drawer-root--perpetual");
   await dock.getByRole("button", { name: "Expand chart" }).click();
   await expect(dock.getByRole("button", { name: "Collapse chart" })).toBeVisible();
-  await expect.poll(async () => Math.round((await dock.locator(".trade-drawer-panel").boundingBox())!.height)).toBe(211);
-  const [long, short, panel] = await Promise.all([longs.boundingBox(), shorts.boundingBox(), dock.boundingBox()]);
+  await expect.poll(async () => Math.round((await dock.locator(".trade-drawer-panel").boundingBox())!.height)).toBe(194);
+  const tabs = page.getByRole("tablist", { name: "Orders and history", exact: true }).filter({ visible: true });
+  const [long, short, panel, tabStrip, main] = await Promise.all([
+    longs.boundingBox(), shorts.boundingBox(), dock.boundingBox(), tabs.boundingBox(), page.locator("main").boundingBox(),
+  ]);
+  expect(Math.abs(main!.y + main!.height - panel!.y)).toBeLessThanOrEqual(1);
+  expect(tabStrip!.y + tabStrip!.height).toBeLessThanOrEqual(panel!.y);
   expect(long!.width).toBeGreaterThan(140);
   expect(short!.width).toBe(long!.width);
   expect(long!.y + long!.height).toBeLessThan(short!.y);
@@ -338,9 +353,24 @@ test("trade interaction QA perpetual phone market-close stays above the chart do
   }
 });
 
+test("trade interaction QA perpetual close treats unread holdings as unavailable", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page);
+  await page.route("**/api/perpetual/positions", r => r.fulfill({ status: 503, json: { ok: false, code: "PERPETUAL_READ_UNAVAILABLE" } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const work = page.getByTestId("perp-mobile-workspace");
+  await work.getByRole("group", { name: "Position intent" }).getByRole("button", { name: "Close position" }).click();
+  await work.getByRole("textbox", { name: "Quantity", exact: true }).fill("0.001");
+  await expect(page.getByText("Unable to load positions. Refresh to try again.").filter({ visible: true })).toBeVisible();
+  await expect(work.getByTestId("perp-held-long")).toHaveText("—");
+  await expect(work.getByTestId("perp-held-short")).toHaveText("—");
+  await expect(work.getByRole("button", { name: "Close long", exact: true })).toBeDisabled();
+  await expect(work.getByRole("button", { name: "Close short", exact: true })).toBeDisabled();
+});
+
 test("trade interaction QA perpetual mobile sends the side on the chosen button", async ({ page }) => {
   const requests: Array<Record<string, unknown>> = [];
-  await mockEmptyPerpetualWorkspace(page, { requests });
+  await mockEmptyPerpetualWorkspace(page, { requests, holdingSide: "short" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/contract");
   const form = page.getByTestId("perp-mobile-workspace").locator("form");

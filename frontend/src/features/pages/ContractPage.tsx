@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "@radix-ui/react-dialog";
 import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, Inbox, Minus, Plus, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
@@ -29,7 +30,8 @@ import {
 } from "../../lib/api";
 import { useAuthDialog } from "../../lib/auth-dialog";
 import { useAuth } from "../../lib/auth";
-import { localeTags, useI18n } from "../../lib/i18n";
+import { formatDecimalAmount, localeTags, useI18n } from "../../lib/i18n";
+import { compareDecimalStrings } from "../../lib/decimal";
 import { formatBookSize } from "../../lib/format";
 import { positionRiskMetrics, fromPerpPosition } from "../trade/PositionRiskPanel";
 import { useMarketStreamEvent } from "../../lib/useMarketStreamEvent";
@@ -181,6 +183,7 @@ export function ContractPage() {
   const [submitFailure, setSubmitFailure] = useState<{ reference: string } | null>(null);
   const [submitOk, setSubmitOk] = useState("");
   const [positions, setPositions] = useState<PerpPosition[]>([]);
+  const [positionsOwner, setPositionsOwner] = useState("");
   const [positionsLoading, setPositionsLoading] = useState(false);
   const [positionsError, setPositionsError] = useState("");
   const [openOrders, setOpenOrders] = useState<PerpOrder[]>([]);
@@ -196,7 +199,8 @@ export function ContractPage() {
   const [mobileSegTab, setMobileSegTab] = useState<"positions" | "open" | "history">("positions");
   const [mobileTabsExpanded, setMobileTabsExpanded] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [mobileDockHeight, setMobileDockHeight] = useState(44);
+  const [chartDock, setChartDock] = useState<HTMLElement | null>(null);
+  useEffect(() => setChartDock(document.getElementById("perpetual-chart-dock")), []);
   // 交易对选择弹窗：深色抽屉，遍历 markets，支持搜索。
   const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
   // 移动端盘口深度聚合精度（点击在可用档位间循环切换）。
@@ -422,7 +426,8 @@ export function ContractPage() {
   }, [selectedMarket]);
 
   useEffect(() => {
-    if (status !== "authenticated") {
+    if (status !== "authenticated" || !accountUid) {
+      setPositionsOwner("");
       setPositions([]);
       setOpenOrders([]);
       setOrderHistory([]);
@@ -434,11 +439,12 @@ export function ContractPage() {
     }
     const controller = new AbortController();
     setPositionsLoading(true);
+    setPositionsOwner("");
     setPositionsError("");
     setOrdersError("");
     setHistoryError("");
     getPerpPositions(controller.signal)
-      .then((rows) => { if (!controller.signal.aborted) setPositions(rows); })
+      .then((rows) => { if (!controller.signal.aborted) { setPositions(rows); setPositionsOwner(accountUid); } })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
         setPositions([]);
@@ -452,7 +458,7 @@ export function ContractPage() {
       if (!controller.signal.aborted) { setOrderHistory([]); setHistoryError(t("Unable to load order history. Refresh to try again.")); }
     });
     return () => controller.abort();
-  }, [status, reload, actionRefresh, submitOk, t]);
+  }, [status, accountUid, reload, actionRefresh, submitOk, t]);
 
   useEffect(() => {
     if (status !== "authenticated" || !symbol || (tab !== "trades" && tab !== "funding")) return;
@@ -1036,6 +1042,13 @@ export function ContractPage() {
   // `orderEntryCard` so the desktop layout stays untouched.
   // Leverage pills that this market actually supports (BTC 100×, ETH 75×, others
   // 50×). Rendered as an equal-width grid so "20×" can never be clipped on 393px.
+  // Do not call the position size "available to close": other orders could reduce it before execution.
+  const mobileHoldingQuantity = (side: "long" | "short"): number | string | null => {
+    if (!selectedMarket || !accountUid || positionsOwner !== accountUid || positionsLoading || positionsError) return null;
+    const holding = positions.find((position) => position.symbol === selectedMarket.symbol && position.side === side);
+    if (!holding) return 0;
+    return Number.isFinite(Number(holding.quantity)) && Number(holding.quantity) > 0 ? holding.quantity : null;
+  };
   const mobileOrderEntry = (
     <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full flex-col gap-1 text-brand-text">
       {/* Only the selected label has a compact backdrop; the entire segment remains a button. */}
@@ -1049,19 +1062,11 @@ export function ContractPage() {
         ))}
       </div>
 
-      {/* 全仓（固定）+ 杠杆数值（币安式两键），档位横排独占整行避免窄列溢出 */}
-      <div className="grid grid-cols-2 gap-1">
-        <button type="button"
-          className="flex h-10 items-center justify-between rounded-lg bg-brand-surface-2 px-3 text-[13px] leading-none font-medium text-brand-text">
-          <span>{t("Cross")}</span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-brand-text-muted" aria-hidden="true" />
-        </button>
-        <button type="button"
-          className="flex h-10 items-center justify-between rounded-lg bg-brand-surface-2 px-3 text-[13px] leading-none font-semibold text-brand-accent">
-          <span className="tabular-nums">{effectiveLeverage}×</span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-brand-text-muted" aria-hidden="true" />
-        </button>
-      </div>
+      {mobileSideTab === "open" ? <>
+        <div className="flex items-center justify-between px-1 text-xs text-brand-text-muted">
+          <span>{t("Isolated")}</span>
+          <span className="font-mono tabular-nums text-brand-accent">{effectiveLeverage}×</span>
+        </div>
       {/* 杠杆档位：4 列等宽网格（10× / 20× / 50× / 100×），窄屏不截断 */}
       <div className="grid h-8 items-center justify-items-center gap-1 border-b border-brand-border/60" role="group" aria-label={t("Leverage")} data-testid="perp-leverage-pills"
         style={{ gridTemplateColumns: `repeat(${leverageOptions.length}, minmax(0, 1fr))` }}>
@@ -1073,6 +1078,8 @@ export function ContractPage() {
           </button>
         ))}
       </div>
+
+      </> : null}
 
       {/* 委托类型 Select（币安风格） */}
       <div className="relative">
@@ -1160,27 +1167,47 @@ export function ContractPage() {
         ))}
       </div> : null}
 
-      <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
-        <div className={cn("min-w-0", mobileSideTab === "close" && "col-span-2 flex items-baseline justify-between gap-2")}>
+      {mobileSideTab === "open" ? <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+        <div className="min-w-0">
           <span className="block break-words text-[10px] leading-4 text-brand-text-muted">{t("Available")}</span>
           <span className="block break-all font-medium leading-4 text-brand-text">{availableUsdt === null ? EM_DASH : `${money(availableUsdt, locale, 2)} USDT`}</span>
         </div>
-        {mobileSideTab === "open" ? <div className="min-w-0 text-right">
+        <div className="min-w-0 text-right">
           <span className="block break-words text-[10px] leading-4 text-brand-text-muted">{t("Openable")}</span>
           <span className="block break-all font-medium leading-4 text-brand-text">{openableQty === null ? EM_DASH : `${money(openableQty, locale, 4)} ${baseAsset}`}</span>
-        </div> : null}
-      </div>
+        </div>
+      </div> : null}
 
       {mobileSideTab === "open" ? <div className="flex justify-between text-[12px] tabular-nums"><span className="text-brand-text-muted">{t("Open margin")}</span><span className="text-brand-text">{estimatedMargin === null ? EM_DASH : `${money(estimatedMargin, locale, 2)} USDT`}</span></div> : null}
 
-      <div className={cn("grid", mobileSideTab === "close" ? "mt-auto grid-cols-1 gap-2" : "grid-cols-2 gap-1")}>
-        {(mobileSideTab === "close" ? ["sell", "buy"] as const : ["buy", "sell"] as const).map((direction) => (
-          <button key={direction} type="submit" name="side" value={direction} disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
-            className={cn("flex h-10 w-full items-center justify-center gap-1 rounded-md text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60", direction === "buy" ? "bg-brand-success" : "bg-brand-danger")}>
-            <span>{mobileSideTab === "close" ? t(direction === "buy" ? "Close short" : "Close long") : t(direction === "buy" ? "Buy" : "Sell")}</span>
-            {mobileSideTab === "open" && (direction === "buy" ? <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />)}
-          </button>
-        ))}
+      <div className={cn("grid", mobileSideTab === "close" ? "grid-cols-1 gap-2 pt-1" : "grid-cols-2 gap-1")}>
+        {(mobileSideTab === "close" ? ["sell", "buy"] as const : ["buy", "sell"] as const).map((direction) => {
+          const closing = mobileSideTab === "close";
+          const holding = closing ? mobileHoldingQuantity(direction === "buy" ? "short" : "long") : null;
+          const decimalQuantity = quantity.replace(/^\./, "0.").replace(/\.$/, "");
+          const heldDecimal = typeof holding === "number"
+            ? holding.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 })
+            : holding;
+          const relativeQuantity = heldDecimal === null ? undefined : compareDecimalStrings(decimalQuantity, heldDecimal);
+          const canClose = compareDecimalStrings(decimalQuantity, "0") === 1 &&
+            (relativeQuantity === -1 || relativeQuantity === 0);
+          return (
+            <div key={direction} className="min-w-0 space-y-0.5">
+              {closing ? <div className="flex items-start justify-between gap-1 text-[10px] text-brand-text-muted">
+                <span className="shrink-0">{t("Position")}</span>
+                <span className="min-w-0 break-all text-right font-mono text-brand-text-secondary" data-testid={`perp-held-${direction === "buy" ? "short" : "long"}`}>
+                  {holding === null ? EM_DASH : `${formatDecimalAmount(holding, locale, 18)} ${baseAsset}`}
+                </span>
+              </div> : null}
+              <button type="submit" name="side" value={direction}
+                disabled={busy || actionBusy || !currentSavedOrder || marketsFallback || closing && !canClose}
+                className={cn("flex h-10 w-full items-center justify-center gap-1 rounded-md text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-40", direction === "buy" ? "bg-brand-success" : "bg-brand-danger")}>
+                <span>{closing ? t(direction === "buy" ? "Close short" : "Close long") : t(direction === "buy" ? "Buy" : "Sell")}</span>
+                {!closing && (direction === "buy" ? <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />)}
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       {submitError ? <div role="alert" className="flex items-start gap-1.5 rounded-md border border-brand-danger/30 bg-brand-danger/10 p-2 text-[11px] text-brand-danger"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><div className="min-w-0 space-y-0.5"><p>{submitError}</p>{submitFailure ? <details className="text-[10px] leading-4 text-brand-text-muted"><summary className="cursor-pointer select-none font-semibold text-brand-text-secondary">{t("Technical details")}</summary><p className="mt-0.5 break-all font-mono">{t("Request reference")}: {submitFailure.reference}</p></details> : null}</div></div> : null}
@@ -1281,7 +1308,7 @@ export function ContractPage() {
       <div className="xl:hidden">
         <TradeProductNav compact />
       </div>
-      <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[430px] flex-col bg-brand-bg px-0 pb-[calc(88px+env(safe-area-inset-bottom))] text-brand-text md:pb-6 min-[600px]:max-w-none min-[600px]:px-4 xl:gap-4 xl:px-4 xl:pb-6 xl:pt-3">
+      <div className="mx-auto flex w-full min-w-0 max-w-[430px] flex-col bg-brand-bg px-0 pb-3 text-brand-text md:pb-6 xl:min-h-dvh min-[600px]:max-w-none min-[600px]:px-4 xl:gap-4 xl:px-4 xl:pb-6 xl:pt-3">
         <header className="flex min-w-0 flex-col justify-center gap-2 px-4 pt-1.5 pb-0.5 xl:h-auto xl:border-b xl:border-brand-border/70 xl:bg-brand-bg xl:px-1 xl:pb-3 xl:pt-1">
           {/* 行 1：合约名（市场选择）+ 永续标签 + 图表入口 */}
           <div className="flex min-w-0 items-center gap-2">
@@ -1396,7 +1423,7 @@ export function ContractPage() {
                         disabled={!canSelectDepthPrice}
                         aria-label={`${t(side === "ask" ? "Sell" : "Buy")} ${fmtPrice(row[0])}`}
                         onClick={() => selectDepthPrice(Number(row[0]), side === "ask" ? "sell" : "buy")}
-                        className="relative grid h-[22px] w-full grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-1 px-1 font-mono leading-none hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent disabled:cursor-default">
+                        className="relative grid h-[21px] w-full grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-1 px-1 font-mono leading-none hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent disabled:cursor-default">
                         <span aria-hidden="true" className={cn("absolute inset-y-0 right-0", side === "ask" ? "bg-brand-danger/[0.12]" : "bg-brand-success/[0.12]")} style={{ width: `${max ? Number(row[1]) / max * 100 : 0}%` }} />
                         <span className={cn("relative text-left", side === "ask" ? "text-brand-danger" : "text-brand-success")}>{fmtPrice(row[0])}</span>
                         <span className="relative text-right text-brand-text-secondary">{fmtSize(row[1])}</span>
@@ -1465,7 +1492,6 @@ export function ContractPage() {
             </div>
           </>
         ) : null}
-        <div aria-hidden="true" className="shrink-0 xl:hidden" style={{ height: mobileDockHeight }} />
       </div>
 
       {/* 交易对选择弹窗：深色抽屉，搜索 + 遍历 markets */}
@@ -1501,10 +1527,8 @@ export function ContractPage() {
         </DialogPortal>
       </Dialog>
 
-      {/* 移动端底部常驻 K 线抽屉（默认收起） */}
-      <div className="xl:hidden">
-        <ChartDrawer symbol={selectedMarket?.symbol ?? "BTC/USDT"} marketType="perpetual" onDockHeightChange={setMobileDockHeight} />
-      </div>
+      {/* The chart and the scroll area are flex siblings, so the chart never covers a tab or a form control. */}
+      {chartDock ? createPortal(<ChartDrawer symbol={selectedMarket?.symbol ?? "BTC/USDT"} marketType="perpetual" inFlow />, chartDock) : null}
     </>
   );
 }
