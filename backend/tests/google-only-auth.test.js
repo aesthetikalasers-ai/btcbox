@@ -163,15 +163,17 @@ test('auth entry exposes a side-by-side sign-in/register choice and truthfully g
 });
 
 
-test('Web3 provider probe checks all Supabase error fields without accepting unrelated failures', () => {
+test('public auth configuration does not send unsigned Web3 token requests', () => {
   const core = read('api-core.js');
-  assert.ok(core.includes('[data.msg, data.message, data.error_description, data.error]'));
-  assert.ok(core.includes('[data.code, data.error_code]'));
-  assert.ok(core.includes(".toLowerCase().replace(/^\\d{3}:\\s*/, '')"));
-  assert.ok(core.includes("errorCodes.includes('validation_failed') && messages.some(message => /^message is too short$/.test(message))"));
-  assert.ok(core.includes("errorCodes.includes('captcha_failed') || messages.some(message => /captcha/.test(message))"));
-  assert.ok(core.includes("messages.some(message => /web3 provider is disabled|provider is disabled/.test(message))"));
-  assert.ok(!core.includes("too short).*(message|signature)"));
+  assert.ok(!core.includes('grant_type=web3'));
+  const start = core.indexOf('function configuredWalletAvailability()');
+  const end = core.indexOf('\n}', start) + 2;
+  for (const [value, expected] of [[undefined, null], ['true', true], ['false', false], ['unknown', null]]) {
+    const actual = vm.runInNewContext(core.slice(start, end) + '\nconfiguredWalletAvailability()', {
+      process: { env: { SUPABASE_WEB3_ENABLED: value } }
+    });
+    assert.equal(actual, expected);
+  }
 });
 test('React auth supports email signup plus Google/wallet and linked email-password login', () => {
   const backend = read('api-core.js');

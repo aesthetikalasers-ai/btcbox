@@ -510,6 +510,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       if (!clientRef.current) throw new Error("Authentication is still initializing. Please try again.");
       const { data, error: authError } = await clientRef.current.auth.signInWithPassword({ email: address.trim(), password });
+      if (authError?.code === "invalid_credentials") {
+        throw new Error("Could not sign in with that email and password. Check your details, use your original sign-in method, or choose Forgot password.");
+      }
       if (authError) throw authError;
       if (!data.session?.access_token) throw new Error("Email is not verified yet. Please check your inbox and confirm your email.");
       await acceptSupabaseSession(data.session.access_token);

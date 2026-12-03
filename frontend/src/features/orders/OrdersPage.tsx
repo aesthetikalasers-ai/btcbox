@@ -48,8 +48,11 @@ export function OrdersPage() {
   openOnlyRef.current = openOnly;
   const requestIdRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+  const signedOutRef = useRef(false);
+  const expandedRef = useRef(false);
 
   async function load(openOnlyFilter = openOnlyRef.current) {
+    expandedRef.current = false;
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -59,6 +62,7 @@ export function OrdersPage() {
     try {
       const result = await getOrdersPage(null, controller.signal, openOnlyFilter);
       if (!controller.signal.aborted && requestId === requestIdRef.current) {
+        signedOutRef.current = false;
         setOrders(result.orders); setNextCursor(result.next_cursor); setHasMore(result.has_more);
       }
     } catch (reason) {
@@ -66,6 +70,7 @@ export function OrdersPage() {
       if (controller.signal.aborted || requestId !== requestIdRef.current) return;
       setOrders([]);
       if (reason instanceof ApiError && reason.code === "AUTH_REQUIRED") {
+        signedOutRef.current = true;
         setSignedOut(true); setError("Sign in to view your order history.");
       } else setError(reason instanceof Error ? reason.message : "Order history is temporarily unavailable.");
     } finally {
@@ -78,11 +83,12 @@ export function OrdersPage() {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
-    const requestId = requestIdRef.current;
+    const requestId = ++requestIdRef.current;
     setLoadingMore(true); setError("");
     try {
       const result = await getOrdersPage(nextCursor, controller.signal, openOnly);
       if (!controller.signal.aborted && requestId === requestIdRef.current) {
+        expandedRef.current = true;
         setOrders(current => {
           const known = new Set(current.map(order => String(order.order_id ?? order.id ?? "")));
           return [...current, ...result.orders.filter(order => !known.has(String(order.order_id ?? order.id ?? "")))];
@@ -100,12 +106,29 @@ export function OrdersPage() {
 
   useEffect(() => {
     void load();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") void load();
+    const refreshWhenVisible = async () => {
+      if (document.visibilityState !== "visible" || controllerRef.current || signedOutRef.current || expandedRef.current) return;
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const requestId = ++requestIdRef.current;
+      try {
+        const result = await getOrdersPage(null, controller.signal, openOnlyRef.current);
+        if (!controller.signal.aborted && requestId === requestIdRef.current) {
+          setOrders(result.orders); setNextCursor(result.next_cursor); setHasMore(result.has_more); setError("");
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted && requestId === requestIdRef.current && reason instanceof ApiError && reason.code === "AUTH_REQUIRED") {
+          signedOutRef.current = true; setSignedOut(true); setOrders([]); setError("Sign in to view your order history.");
+        }
+      } finally {
+        if (requestId === requestIdRef.current) controllerRef.current = null;
+      }
     };
+    const timer = window.setInterval(refreshWhenVisible, 30_000);
     window.addEventListener("focus", refreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
+      window.clearInterval(timer);
       requestIdRef.current += 1;
       controllerRef.current?.abort();
       window.removeEventListener("focus", refreshWhenVisible);
