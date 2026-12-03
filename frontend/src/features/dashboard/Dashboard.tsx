@@ -14,9 +14,11 @@ import {
 } from "lucide-react";
 import { TokenIcon } from "../../components/ui/TokenIcon";
 import { HotFlameIcon } from "../../components/ui/HotFlameIcon";
-import { getMarkets, type MarketTicker } from "../../lib/api";
+import type { MarketTicker } from "../../lib/api";
+import { startPublicMarketPolling } from "../../lib/publicMarketPolling";
 import { assetNameLabel } from "../../lib/marketData";
 import { useI18n, localeTags } from "../../lib/i18n";
+import { useAuth } from "../../lib/auth";
 
 const pairSymbol = (symbol: string) => (symbol.endsWith("USDT") ? symbol : `${symbol}USDT`);
 
@@ -68,6 +70,7 @@ function TickerMarquee({ markets, locale }: { markets: MarketTicker[]; locale: s
 interface BannerSlide {
   title: string;
   sub: string;
+  action: string;
   to: string;
   gradient: string;
   glow: string;
@@ -80,15 +83,16 @@ interface BannerSlide {
  */
 function BannerCarousel({ markets }: { markets: MarketTicker[] }) {
   const { t, language } = useI18n();
+  const { status } = useAuth();
   const [index, setIndex] = useState(0);
   // Pick a live BTC ticker for the non-interactive price panel. Falls back to
   // nothing when the feed is empty so we never render a fabricated price.
   const btc = markets.find((market) => market.sym === "BTC");
   const btcUp = (btc?.chg ?? 0) >= 0;
   const slides: BannerSlide[] = [
-    { title: t("Supported markets"), sub: t("Browse supported spot pairs and their live market data."), to: "/markets", gradient: "from-brand-accent/40 via-brand-surface to-brand-surface", glow: "radial-gradient(120% 120% at 100% 100%, color-mix(in srgb, var(--color-brand-accent) 26%, transparent), transparent 60%)", glowTop: "radial-gradient(90% 90% at 0% 0%, color-mix(in srgb, var(--color-brand-accent) 18%, transparent), transparent 55%)" },
-    { title: t("Earn products"), sub: t("Review the products and terms currently published in BTCBOX Earn."), to: "/earn", gradient: "from-brand-violet/40 via-brand-surface to-brand-surface", glow: "radial-gradient(120% 120% at 100% 100%, color-mix(in srgb, var(--color-brand-violet) 26%, transparent), transparent 60%)", glowTop: "radial-gradient(90% 90% at 0% 0%, color-mix(in srgb, var(--color-brand-violet) 18%, transparent), transparent 55%)" },
-    { title: t("Trading workspace"), sub: t("Open spot, perpetual and seconds trading products from one place."), to: "/trade-hub", gradient: "from-brand-cyan/40 via-brand-surface to-brand-surface", glow: "radial-gradient(120% 120% at 100% 100%, color-mix(in srgb, var(--color-brand-cyan) 26%, transparent), transparent 60%)", glowTop: "radial-gradient(90% 90% at 0% 0%, color-mix(in srgb, var(--color-brand-cyan) 18%, transparent), transparent 55%)" },
+    { title: t("Supported markets"), sub: t("Browse supported spot pairs and their live market data."), action: t("View markets"), to: "/markets", gradient: "from-brand-accent/40 via-brand-surface to-brand-surface", glow: "radial-gradient(120% 120% at 100% 100%, color-mix(in srgb, var(--color-brand-accent) 26%, transparent), transparent 60%)", glowTop: "radial-gradient(90% 90% at 0% 0%, color-mix(in srgb, var(--color-brand-accent) 18%, transparent), transparent 55%)" },
+    { title: t("Earn products"), sub: t("Review the products and terms currently published in BTCBOX Earn."), action: t(status === "authenticated" ? "View Earn products" : "Sign in to view"), to: "/earn", gradient: "from-brand-violet/40 via-brand-surface to-brand-surface", glow: "radial-gradient(120% 120% at 100% 100%, color-mix(in srgb, var(--color-brand-violet) 26%, transparent), transparent 60%)", glowTop: "radial-gradient(90% 90% at 0% 0%, color-mix(in srgb, var(--color-brand-violet) 18%, transparent), transparent 55%)" },
+    { title: t("Trading workspace"), sub: t("Open spot, perpetual and seconds trading products from one place."), action: t("Trade products"), to: "/trade-hub", gradient: "from-brand-cyan/40 via-brand-surface to-brand-surface", glow: "radial-gradient(120% 120% at 100% 100%, color-mix(in srgb, var(--color-brand-cyan) 26%, transparent), transparent 60%)", glowTop: "radial-gradient(90% 90% at 0% 0%, color-mix(in srgb, var(--color-brand-cyan) 18%, transparent), transparent 55%)" },
   ];
 
   useEffect(() => {
@@ -117,7 +121,7 @@ function BannerCarousel({ markets }: { markets: MarketTicker[] }) {
                 <p className="mt-2.5 truncate text-xl font-extrabold tracking-tight text-brand-text md:text-3xl">{slide.title}</p>
                 <p className="mt-1 truncate text-xs text-brand-text-muted md:text-sm">{slide.sub}</p>
                 <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brand-accent px-4 py-2 text-[12px] font-semibold text-black transition-transform hover:scale-[1.03] active:scale-95">
-                  {t("Trade now")} <ArrowRight className="h-3.5 w-3.5" />
+                  {slide.action} <ArrowRight className="h-3.5 w-3.5" />
                 </span>
               </div>
               {/* Non-interactive live price panel (desktop only) */}
@@ -341,42 +345,22 @@ export function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    let refreshing = false;
-    let pending: AbortController | undefined;
-    const load = () => {
-      if (cancelled || refreshing) return;
-      refreshing = true;
-      const controller = new AbortController();
-      pending = controller;
-      const timeout = window.setTimeout(() => controller.abort(), 10000);
-      // Surface failures to the user instead of silently swallowing them:
-      // an empty market list must never be mistaken for "no pairs listed".
-      getMarkets(controller.signal)
-        .then((mkts) => {
-          if (cancelled) return;
-          setMarkets(mkts);
-          setError("");
-        })
-        .catch((cause: unknown) => {
-          if (cancelled) return;
-          if (cause instanceof Error && cause.name === "AbortError") return;
-          setMarkets([]);
-          setError(cause instanceof Error ? cause.message : "Market data is temporarily unavailable.");
-        })
-        .finally(() => {
-          window.clearTimeout(timeout);
-          refreshing = false;
-          if (!cancelled) setLoading(false);
-        });
-    };
-    load();
-    // Refresh on the same 5s cadence as the markets page so the home ticker
-    // and overview table track the live feed instead of freezing on mount.
-    const poll = window.setInterval(load, 5000);
-    return () => { cancelled = true; window.clearInterval(poll); pending?.abort(); };
-  }, []);
+  useEffect(() => startPublicMarketPolling(
+    (markets) => {
+      setMarkets(markets);
+      setError("");
+      setLoading(false);
+    },
+    (error) => {
+      // A timed-out request is an outage too. Do not leave yesterday's or the
+      // last received quote mounted under the live ticker.
+      setMarkets([]);
+      setError(error instanceof Error && error.name !== "AbortError"
+        ? error.message
+        : "Market data is temporarily unavailable.");
+      setLoading(false);
+    },
+  ), []);
 
   return (
     <div className="tone-home relative mx-auto flex w-full min-w-0 flex-col space-y-2 p-4 sm:space-y-3 sm:p-5">

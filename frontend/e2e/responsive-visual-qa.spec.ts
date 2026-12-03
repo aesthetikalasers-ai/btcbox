@@ -1147,6 +1147,122 @@ test("withdrawal asset switch refreshes network, saved addresses, balance and fe
   // This test deliberately stops before submission; no financial operation is sent.
 });
 
+test("@routing ambiguous withdrawal resolves by exact read-only lookup without resubmitting", async ({ page }) => {
+  await installVisualApiMocks(page);
+  const storageKey = "btcbox.withdraw.pending.v1.visual-qa-user";
+  const fixtureAddress = "TQ9xE2EVisualFixtureAddress000000000000";
+  let requestId: string | undefined;
+  let posts = 0;
+  let checks = 0;
+  let recorded = false;
+  await page.route("**/api/withdraw", async route => {
+    posts++;
+    expect(route.request().method()).toBe("POST");
+    requestId = route.request().postDataJSON().request_id;
+    await route.abort("failed");
+  });
+  await page.route("**/api/withdrawal/status?*", async route => {
+    checks++;
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).searchParams.get("request_id")).toBe(requestId);
+    await route.fulfill({ json: recorded
+      ? { ok: true, found: true, withdrawal: { request_id: requestId, withdrawal_id: "fixture-row", coin: "USDT", network: "TRC20", status: "pending" } }
+      : { ok: true, found: false, request_id: requestId }
+    });
+  });
+  await page.goto("/withdraw");
+  await expect(page.getByText(fixtureAddress, { exact: true })).toBeVisible();
+  await page.getByLabel(/Amount/).fill("10");
+  await page.getByLabel("Fund password").fill("fixture-not-a-real-password");
+  await page.getByRole("button", { name: "Submit withdrawal", exact: true }).click();
+  await expect.poll(() => checks).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Retry same request", exact: true })).toBeVisible();
+  await expect(page.getByLabel(/Amount/)).toBeDisabled();
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) || "{}").request_id, storageKey)).toBe(requestId);
+  recorded = true;
+  await expect(page.getByText("This withdrawal request was already received and confirmed.", { exact: true })).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
+  await expect(page.getByLabel("Fund password")).toHaveValue("");
+  expect(posts).toBe(1);
+});
+
+test("@routing withdrawal retry unlocks an explicitly rejected stale fee quote", async ({ page }) => {
+  await installVisualApiMocks(page);
+  const key = "btcbox.withdraw.pending.v1.visual-qa-user";
+  const ids: string[] = [];
+  const fees: string[] = [];
+  let displayedFee = "1";
+  await page.route("**/api/withdrawal/config", route => route.fulfill({ json: {
+    ok: true, actions_enabled: true, fees: { USDT: displayedFee }, allowed_networks: { USDT: ["TRC20"] }, usdc_usdt_rate: "1",
+  } }));
+  await page.route("**/api/withdrawal/status?*", route => route.fulfill({ status: 503, json: { ok: false } }));
+  await page.route("**/api/withdraw", async route => {
+    const payload = route.request().postDataJSON();
+    ids.push(payload.request_id);
+    fees.push(payload.expected_fee);
+    if (ids.length === 1) {
+      await route.abort("failed");
+      return;
+    }
+    if (ids.length === 2) {
+      await route.fulfill({ status: 409, json: { ok: false, code: "FINANCIAL_RPC_FAILED" } });
+      return;
+    }
+    displayedFee = "2";
+    await route.fulfill({ status: 409, json: { ok: false, code: "WITHDRAWAL_FEE_CHANGED" } });
+  });
+  await page.goto("/withdraw");
+  await page.getByLabel(/Amount/).fill("10");
+  await page.getByLabel("Fund password").fill("fixture-not-a-real-password");
+  await page.getByRole("button", { name: "Submit withdrawal", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry same request", exact: true });
+  await retry.click();
+  await expect.poll(() => ids.length).toBe(2);
+  await expect(retry).toBeEnabled();
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) || "{}").request_id, key)).toBe(ids[0]);
+  await retry.click();
+  await expect(page.getByRole("alert")).toHaveText("The withdrawal fee has changed. Review the updated fee and submit again.");
+  await expect(page.getByText("8 USDT", { exact: true })).toBeVisible();
+  await expect(page.getByLabel(/Amount/)).toBeEnabled();
+  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
+  expect(ids).toEqual([ids[0], ids[0], ids[0]]);
+  expect(fees).toEqual(["1", "1", "1"]);
+});
+
+test("@routing bank withdrawal retains its saved request until a matching record returns", async ({ page }) => {
+  await installVisualApiMocks(page);
+  const key = "btcbox.withdraw.bank.pending.v1.visual-qa-user";
+  const id = "fixture-bank-withdrawal-id";
+  const bankId = "fixture-bank-address";
+  await page.addInitScript(({ key, id, bankId }) => {
+    localStorage.setItem(key, JSON.stringify({ version: 1, request_id: id, bank_address_id: bankId, amount: "10", created_at: Date.now() }));
+  }, { key, id, bankId });
+  await page.route("**/api/addresses", route => route.fulfill({ json: {
+    ok: true, addresses: [{ id: bankId, type: "bank", bank_name: "Fixture Bank", account_holder: "Fixture Holder", account_number: "0000" }],
+  } }));
+  let exactMatch = false;
+  let reads = 0;
+  let writes = 0;
+  await page.route("**/api/withdraw/bank", async route => { writes++; await route.abort("failed"); });
+  await page.route("**/api/withdrawal/status?*", async route => {
+    reads++;
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).searchParams.get("request_id")).toBe(id);
+    await route.fulfill({ json: { ok: true, found: true, withdrawal: {
+      request_id: exactMatch ? id : "another-request-id-must-not-confirm",
+      withdrawal_id: "fixture-bank-row", coin: "USDT", network: "BANK", status: "pending",
+    } } });
+  });
+  await page.goto("/withdraw");
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Retry same request", exact: true })).toBeVisible();
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) || "{}").request_id, key)).toBe(id);
+  exactMatch = true;
+  await expect(page.getByText("This bank withdrawal request was already received and confirmed.", { exact: true })).toBeVisible();
+  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
+  expect(writes).toBe(0);
+});
+
 test("assets list can scroll its final row fully above the fixed mobile navigation", async ({ page }) => {
   test.skip(test.info().project.name !== "mobile-chromium", "Bottom-navigation clearance runs in the mobile project.");
   await page.setViewportSize({ width: 390, height: 844 });
