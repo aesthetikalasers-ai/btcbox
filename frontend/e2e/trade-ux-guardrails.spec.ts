@@ -14,7 +14,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const SNAPSHOT_TS = Math.floor(Date.now() / 1000);
 
-async function mockApis(page: Page, options: { price: string; vol: string; asks: Array<[string, string]>; bids: Array<[string, string]> }) {
+async function mockApis(page: Page, options: { guest?: boolean; price: string; vol: string; asks: Array<[string, string]>; bids: Array<[string, string]> }) {
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     const json = (body: unknown, status = 200) =>
@@ -27,6 +27,7 @@ async function mockApis(page: Page, options: { price: string; vol: string; asks:
       return json({ ok: true, internal_conversion_enabled: false, spot_market_orders_enabled: false, referral_program_enabled: false });
     }
     if (pathname === "/api/account") {
+      if (options.guest) return json({ ok: false, need_login: true }, 401);
       return json({
         ok: true, uid: "guardrails-user", email: "guardrails@example.invalid", username: "guardrails",
         has_login_password: true,
@@ -128,4 +129,32 @@ test("perpetual book merges duplicate levels instead of repeating a price", asyn
   await expect(workspace.locator('[data-side="ask"]').last()).toContainText("15");
   // No redundant dollar line under the mid price on a USDT-quoted contract.
   await expect(workspace).not.toContainText("≈");
+});
+
+test("trade interaction QA mobile spot guest has one order-entry sign-in control", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const mutations: string[] = [];
+  page.on("request", request => {
+    if (/\/api\//.test(request.url()) && !["GET", "HEAD"].includes(request.method())) mutations.push(request.url());
+  });
+  await mockApis(page, { guest: true, price: "0.15", vol: "1000", asks: ASKS, bids: BIDS });
+  await page.goto("/trade/BTCUSDT");
+  const entry = page.locator("#trade-entry");
+  const signIn = entry.getByRole("button", { name: "Sign in to trade", exact: true });
+  await expect(signIn).toHaveCount(1);
+  await expect(signIn).toBeVisible();
+  await expect(entry.getByLabel("Limit price (USDT)")).toBeDisabled();
+  await expect(entry.getByRole("textbox", { name: "Quantity · BTC" })).toBeDisabled();
+  await expect(entry.locator("button[type=submit]")).toHaveCount(0);
+  await expect(page.locator("#trade-orders")).toHaveCount(0);
+  await expect(page.locator("#trade-depth [data-side=bid]").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await signIn.click();
+  const dialog = page.getByRole("dialog", { name: "Sign in", exact: true });
+  await expect(dialog.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(signIn).toBeFocused();
+  await expect(page).toHaveURL(/\/trade\/BTCUSDT$/);
+  expect(mutations).toEqual([]);
 });

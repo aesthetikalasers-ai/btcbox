@@ -32,7 +32,7 @@ test("legacy mobile prototype route redirects to the real spot terminal", async 
 });
 
 
-test("mobile chart refreshes verified candles while the drawer is expanded", async ({ page }) => {
+test("trade interaction QA mobile spot chart refreshes only while selected", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();
   let klineRequests = 0;
@@ -85,15 +85,22 @@ test("mobile chart refreshes verified candles while the drawer is expanded", asy
   }));
 
   await page.goto("/trade/BTCUSDT");
-  await expect.poll(() => klineRequests).toBe(1);
+  await expect(page.locator("#trade-depth")).toBeVisible();
+  expect(klineRequests).toBe(0);
   await expect(page.locator(".spot-quote-source")).toHaveCount(0);
   await expect(page.getByText(/binance-vision|Provider updated|Snapshot checked|Tick size|Quantity step|Minimum quantity|Minimum notional/i)).toHaveCount(0);
   await page.locator("#trade-chart-open").click();
   const chart = page.getByRole("region", { name: "Price chart" });
   await expect(chart).toBeVisible();
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await expect.poll(() => klineRequests).toBe(1);
   await expect(chart.getByText(/binance-vision|Source:/i)).toHaveCount(0);
   await page.clock.fastForward(30000);
   await expect.poll(() => klineRequests).toBe(2);
+  await page.getByRole("button", { name: "Order book", exact: true }).click();
+  await expect(chart).toBeHidden();
+  await page.clock.fastForward(60000);
+  expect(klineRequests).toBe(2);
 });
 
 test("missing provider timestamps are not replaced with the browser clock", async ({ page }) => {

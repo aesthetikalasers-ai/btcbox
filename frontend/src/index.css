@@ -1426,8 +1426,8 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
     color: var(--color-brand-text-faint);
   }
 
-  /* Phone trading stays two-column: order entry left, depth ladder right.
-     The chart remains in its bottom drawer and orders span the full row below. */
+  /* The phone order-book view keeps entry and depth side by side.
+     Orders span the row below for signed-in customers. */
   .exchange-workspace {
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
@@ -3070,4 +3070,50 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
     width: 24px;
     min-width: 24px;
   }
+}
+
+/* Phone spot terminal: one in-flow switch below the quote, no fixed chart layer. */
+@media (max-width: 767px) {
+  .spot-terminal .exchange-workspace[hidden],
+  .spot-terminal .spot-mobile-chart[hidden] { display: none; }
+  .spot-mobile-view,
+  .spot-mobile-timeframes {
+    display: flex;
+    min-width: 0;
+    gap: 4px;
+    border-bottom: 1px solid var(--color-brand-border);
+  }
+  .spot-mobile-view button,
+  .spot-mobile-timeframes button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px;
+    border-bottom: 2px solid transparent;
+    color: var(--color-brand-text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .spot-mobile-view button[aria-pressed="true"],
+  .spot-mobile-timeframes button[aria-pressed="true"] {
+    border-color: var(--color-brand-accent);
+    color: var(--color-brand-accent);
+  }
+  .spot-mobile-view button:focus-visible,
+  .spot-mobile-timeframes button:focus-visible {
+    outline: 2px solid var(--color-brand-accent);
+    outline-offset: -2px;
+  }
+  .spot-mobile-chart {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: clamp(280px, 48dvh, 460px);
+    overflow: hidden;
+    border: 1px solid var(--color-brand-border);
+    border-radius: 8px;
+    background: var(--color-brand-surface);
+  }
+  .spot-terminal .spot-guest-cta { min-height: 44px; white-space: normal; }
 }

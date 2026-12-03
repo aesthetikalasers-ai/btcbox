@@ -62,10 +62,11 @@ test("degraded public catalogue keeps fresh quotes visible but disables all new 
     contentType: "application/json",
     body: JSON.stringify({ ok: false, need_login: true, msg: "Sign in to view orders." }),
   }));
+  await page.route("**/api/auth-client-config", route => route.fulfill({
+    json: { ok: true, supabase_url: "https://btcbox-e2e.invalid", publishable_key: "e2e-key", google_enabled: false, wallet_enabled: false },
+  }));
   await page.route("**/api/account", route => route.fulfill({
-    status: 401,
-    contentType: "application/json",
-    body: JSON.stringify({ ok: false, need_login: true, msg: "Sign in to view assets." }),
+    json: { ok: true, uid: "degraded-catalog-user", unpriced_assets: [], has_login_password: true, balances: { USDT: { free: "1000", frozen: "0" } } },
   }));
 
   await page.goto("/trade/BTCUSDT");
@@ -83,5 +84,7 @@ test("degraded public catalogue keeps fresh quotes visible but disables all new 
   await expect(orderForm).toBeVisible();
   const submitButton = orderForm.locator("button[type=\"submit\"]");
   await expect(submitButton).toHaveCount(1);
+  await orderForm.getByLabel("Limit price (USDT)").fill("65000");
+  await orderForm.getByLabel("Quantity · BTC").fill("0.001");
   await expect(submitButton).toBeDisabled();
 });
