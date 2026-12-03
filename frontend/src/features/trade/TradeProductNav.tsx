@@ -35,7 +35,7 @@ function activeProduct(pathname: string): ProductKey | null {
  * - Dual-line label (translated primary + fixed English sub-label).
  * - Routing is preserved via <Link>; each product is a distinct page.
  */
-export function TradeProductNav({ leftIndent = "px-3.5 sm:px-4 md:px-6 lg:px-8" }: { leftIndent?: string } = {}) {
+export function TradeProductNav({ leftIndent = "px-3.5 sm:px-4 md:px-6 lg:px-8", compact = false }: { leftIndent?: string; compact?: boolean } = {}) {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const active = activeProduct(pathname);
@@ -48,12 +48,12 @@ export function TradeProductNav({ leftIndent = "px-3.5 sm:px-4 md:px-6 lg:px-8" 
       {/* Ambient background glow (non-interactive, pointer-events-none). */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-0 h-[180px] w-[280px] -translate-x-1/2 rounded-full bg-brand-accent/10 blur-[90px]"
+        className={cn("pointer-events-none absolute left-1/2 top-0 h-[180px] w-[280px] -translate-x-1/2 rounded-full bg-brand-accent/10 blur-[90px]", compact && "max-md:hidden")}
       />
       {/* Tight upper-right highlight core for layered breathing glow. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-6 right-10 h-36 w-36 rounded-full bg-brand-accent/20 blur-[45px]"
+        className={cn("pointer-events-none absolute -top-6 right-10 h-36 w-36 rounded-full bg-brand-accent/20 blur-[45px]", compact && "max-md:hidden")}
       />
 
       <div className={cn("relative flex min-w-full items-stretch gap-1 min-[360px]:gap-2 sm:gap-5 overflow-x-auto no-scrollbar", leftIndent)}>
@@ -66,6 +66,7 @@ export function TradeProductNav({ leftIndent = "px-3.5 sm:px-4 md:px-6 lg:px-8" 
               aria-current={isActive ? "page" : undefined}
               className={cn(
                 "group relative flex min-h-12 shrink-0 flex-col items-start justify-center py-2.5 transition-all duration-200",
+                compact && "max-md:min-h-10 max-md:py-1",
               )}
             >
               <span className="flex items-center gap-1.5">

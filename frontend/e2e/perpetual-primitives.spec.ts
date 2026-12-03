@@ -286,7 +286,7 @@ test("trade interaction QA perpetual chart dock snaps by touch without resetting
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await swipe(-165);
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(287);
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(211);
   // At the bottom of the page the last holding action must scroll clear of the dock.
   const close = page.getByTestId("perp-position-close").filter({ visible: true });
   await expect(close).toBeVisible();
@@ -304,6 +304,38 @@ test("trade interaction QA perpetual chart dock snaps by touch without resetting
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(dock).toBeHidden();
   await expect(page.getByTestId("perp-desktop-terminal").getByRole("region", { name: "Chart", exact: true })).toBeVisible();
+});
+
+test("trade interaction QA perpetual phone market-close stays above the chart dock", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const work = page.getByTestId("perp-mobile-workspace");
+  await work.getByRole("group", { name: "Position intent" }).getByRole("button", { name: "Close position" }).click();
+  await work.getByRole("combobox", { name: "Order type" }).selectOption("market");
+  await expect(work.getByRole("textbox", { name: "Price", exact: true })).toHaveCount(0);
+  await expect(work.getByRole("textbox", { name: "Quantity", exact: true })).toBeVisible();
+  await expect(work.getByRole("textbox", { name: "Initial margin", exact: true })).toHaveCount(0);
+  await expect(work.getByText("Open margin", { exact: true })).toHaveCount(0);
+  const longs = work.getByRole("button", { name: "Close long", exact: true });
+  const shorts = work.getByRole("button", { name: "Close short", exact: true });
+  await expect(longs).toBeVisible();
+  await expect(shorts).toBeVisible();
+  const dock = page.locator(".trade-drawer-root--perpetual");
+  await dock.getByRole("button", { name: "Expand chart" }).click();
+  await expect(dock.getByRole("button", { name: "Collapse chart" })).toBeVisible();
+  await expect.poll(async () => Math.round((await dock.locator(".trade-drawer-panel").boundingBox())!.height)).toBe(211);
+  const [long, short, panel] = await Promise.all([longs.boundingBox(), shorts.boundingBox(), dock.boundingBox()]);
+  expect(long!.width).toBeGreaterThan(140);
+  expect(short!.width).toBe(long!.width);
+  expect(long!.y + long!.height).toBeLessThan(short!.y);
+  expect(short!.y + short!.height).toBeLessThan(panel!.y);
+  for (const button of [longs, shorts]) {
+    expect(await button.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+  }
 });
 
 test("trade interaction QA perpetual mobile sends the side on the chosen button", async ({ page }) => {

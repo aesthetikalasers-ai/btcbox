@@ -28,10 +28,11 @@ const EXPANDED_DVH = 50;
 const MAX_DVH = 75;
 
 /** Resolve dvh-based heights to px against the current viewport. */
-function snapHeights(): { collapsed: number; expanded: number; max: number } {
+function snapHeights(): { collapsed: number; expanded: number; max: number; phone: boolean } {
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   return {
     collapsed: HEADER_H,
+    phone: typeof window !== "undefined" && window.innerWidth < 768,
     expanded: Math.round((vh * EXPANDED_DVH) / 100),
     max: Math.round((vh * MAX_DVH) / 100),
   };
@@ -77,7 +78,7 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
   const chartVisible = inline ? open === true : snap === "expanded";
   const collapsed = snap === "collapsed" && dragHeight === null;
   const isPerpDock = !inline && marketType === "perpetual";
-  const expandedDockHeight = Math.max(160, Math.round(heights.expanded * 0.68));
+  const expandedDockHeight = Math.max(160, Math.round(heights.expanded * (heights.phone ? 0.5 : 0.68)));
   const settledDockHeight = snap === "expanded" ? expandedDockHeight : HEADER_H;
   const renderedHeight = dragHeight ?? (isPerpDock ? settledDockHeight : heights[snap]);
   const dockGesture = useRef<{ id: number; startY: number; moved: boolean } | null>(null);

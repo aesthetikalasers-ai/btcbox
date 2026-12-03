@@ -1088,25 +1088,17 @@ export function ContractPage() {
         </Select>
       </div>
 
-      {/* 价格 / 市价提示 输入（币安风格） */}
-      <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
-        {orderType === "market" ? (
-          <input type="text" disabled
-            placeholder={t("Filled at the best available market price")}
-            aria-label={t("Price")}
-            className="w-full bg-transparent text-[13px] font-medium text-brand-text-muted outline-none placeholder:text-brand-text-muted" />
-        ) : (
+      {orderType === "limit" ? <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
           <input type="text" inputMode="decimal" value={price}
             onChange={(e) => setPrice(sanitizeDecimal(e.target.value, priceDecimals))}
             placeholder={markPrice === null ? t("Price") : money(markPrice, "en-US", 2)}
             aria-label={t("Price")}
             className="w-full bg-transparent font-mono text-[13px] font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
-        )}
-        <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">USDT ▾</span>
-      </div>
+        <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">USDT</span>
+      </div> : null}
 
       {/* 市价模式：初始保证金 (USDT) 输入（币安风格） */}
-      {orderType === "market" ? (
+      {orderType === "market" && mobileSideTab === "open" ? (
         <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
           <input type="text" inputMode="decimal" value={marginInput}
             onChange={(e) => handleMarginChange(e.target.value)}
@@ -1120,14 +1112,14 @@ export function ContractPage() {
       <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
         <input type="text" inputMode="decimal" value={quantity}
           onChange={(e) => setQuantity(sanitizeDecimal(e.target.value, quantityDecimals))}
-          placeholder={selectedMarket ? `${selectedMinQuantity}` : "0.0000"}
+          placeholder={mobileSideTab === "close" ? t("Quantity") : selectedMarket ? `${selectedMinQuantity}` : "0.0000"}
           aria-label={t("Quantity")}
           className="w-full bg-transparent font-mono text-[13px] font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
         <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">{selectedMarket?.base_asset ?? "BTC"}</span>
       </div>
 
       {/* 百分比快速下单（币安风格：菱形手柄 + 小圆点轨道） */}
-      <div className="relative flex w-full items-center justify-between" style={{ height: 20 }}>
+      {mobileSideTab === "open" ? <div className="relative flex w-full items-center justify-between" style={{ height: 20 }}>
         {/* 底层细轨道 */}
         <div className="absolute inset-x-0 bg-brand-surface-2" style={{ height: 2 }} />
         {/* 已选进度（绿色，纯水平细线） */}
@@ -1166,38 +1158,29 @@ export function ContractPage() {
             )}
           </button>
         ))}
-      </div>
+      </div> : null}
 
-      {/* 可用 / 可开 辅助行（币安节奏：按钮前；两列并排，省出一行高度） */}
       <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
-        <div className="min-w-0">
+        <div className={cn("min-w-0", mobileSideTab === "close" && "col-span-2 flex items-baseline justify-between gap-2")}>
           <span className="block break-words text-[10px] leading-4 text-brand-text-muted">{t("Available")}</span>
           <span className="block break-all font-medium leading-4 text-brand-text">{availableUsdt === null ? EM_DASH : `${money(availableUsdt, locale, 2)} USDT`}</span>
         </div>
-        <div className="min-w-0 text-right">
+        {mobileSideTab === "open" ? <div className="min-w-0 text-right">
           <span className="block break-words text-[10px] leading-4 text-brand-text-muted">{t("Openable")}</span>
           <span className="block break-all font-medium leading-4 text-brand-text">{openableQty === null ? EM_DASH : `${money(openableQty, locale, 4)} ${baseAsset}`}</span>
-        </div>
+        </div> : null}
       </div>
 
-      {/* 可开保证金（币安节奏：开多按钮上方） */}
-      <div className="flex justify-between text-[12px] tabular-nums"><span className="text-brand-text-muted">{t("Open margin")}</span><span className="text-brand-text">{estimatedMargin === null ? EM_DASH : `${money(estimatedMargin, locale, 2)} USDT`}</span></div>
+      {mobileSideTab === "open" ? <div className="flex justify-between text-[12px] tabular-nums"><span className="text-brand-text-muted">{t("Open margin")}</span><span className="text-brand-text">{estimatedMargin === null ? EM_DASH : `${money(estimatedMargin, locale, 2)} USDT`}</span></div> : null}
 
-      {/* 开多 / 开空 按钮：与桌面端下单卡一致地左右并排，底部不再被常驻 K 线
-          折叠条遮挡（垂直堆叠时最后一颗按钮会落在折叠条下方）。
-          标签用「買い/売り」+ 方向图标而不是「ロング（買い）」：93px 宽的半栏放不下
-          带括号的长标签，会被截断成「ロング…」。 */}
-      <div className="grid grid-cols-2 gap-1">
-        <button type="submit" name="side" value="buy" disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
-          className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-success text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
-          <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Buy") : t("Close short")}</span>
-          <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        </button>
-        <button type="submit" name="side" value="sell" disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
-          className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-danger text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
-          <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Sell") : t("Close long")}</span>
-          <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        </button>
+      <div className={cn("grid", mobileSideTab === "close" ? "mt-auto grid-cols-1 gap-2" : "grid-cols-2 gap-1")}>
+        {(mobileSideTab === "close" ? ["sell", "buy"] as const : ["buy", "sell"] as const).map((direction) => (
+          <button key={direction} type="submit" name="side" value={direction} disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
+            className={cn("flex h-10 w-full items-center justify-center gap-1 rounded-md text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60", direction === "buy" ? "bg-brand-success" : "bg-brand-danger")}>
+            <span>{mobileSideTab === "close" ? t(direction === "buy" ? "Close short" : "Close long") : t(direction === "buy" ? "Buy" : "Sell")}</span>
+            {mobileSideTab === "open" && (direction === "buy" ? <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />)}
+          </button>
+        ))}
       </div>
 
       {submitError ? <div role="alert" className="flex items-start gap-1.5 rounded-md border border-brand-danger/30 bg-brand-danger/10 p-2 text-[11px] text-brand-danger"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><div className="min-w-0 space-y-0.5"><p>{submitError}</p>{submitFailure ? <details className="text-[10px] leading-4 text-brand-text-muted"><summary className="cursor-pointer select-none font-semibold text-brand-text-secondary">{t("Technical details")}</summary><p className="mt-0.5 break-all font-mono">{t("Request reference")}: {submitFailure.reference}</p></details> : null}</div></div> : null}
@@ -1296,10 +1279,10 @@ export function ContractPage() {
       {/* 移动端产品切换入口（现货 / 永续 / 秒合约 / 理财）：桌面端由全局顶栏承担，
           移动端顶栏收敛后这里补一个与现货页一致的产品导航。 */}
       <div className="xl:hidden">
-        <TradeProductNav />
+        <TradeProductNav compact />
       </div>
       <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[430px] flex-col bg-brand-bg px-0 pb-[calc(88px+env(safe-area-inset-bottom))] text-brand-text md:pb-6 min-[600px]:max-w-none min-[600px]:px-4 xl:gap-4 xl:px-4 xl:pb-6 xl:pt-3">
-        <header className="flex min-w-0 flex-col justify-center gap-2 px-4 pt-2.5 pb-1 xl:h-auto xl:border-b xl:border-brand-border/70 xl:bg-brand-bg xl:px-1 xl:pb-3 xl:pt-1">
+        <header className="flex min-w-0 flex-col justify-center gap-2 px-4 pt-1.5 pb-0.5 xl:h-auto xl:border-b xl:border-brand-border/70 xl:bg-brand-bg xl:px-1 xl:pb-3 xl:pt-1">
           {/* 行 1：合约名（市场选择）+ 永续标签 + 图表入口 */}
           <div className="flex min-w-0 items-center gap-2">
             <div className="relative min-w-0">
@@ -1323,7 +1306,7 @@ export function ContractPage() {
             </div>
           </div>
           {/* 币安式：涨跌幅紧跟交易对名下方（红绿醒目） */}
-          <div className="flex min-w-0 items-baseline gap-2">
+          <div className="hidden min-w-0 items-baseline gap-2 md:flex">
             <span className="shrink-0 text-[10px] text-brand-text-muted">{displayPriceLabel}</span>
             <span className={cn("bf-tabular font-mono text-[22px] font-semibold leading-none", displayChg !== null ? (displayChg >= 0 ? "text-brand-success" : "text-brand-danger") : "text-brand-text")}>{displayPrice !== null && displayPrice !== undefined ? money(displayPrice, locale) : EM_DASH}</span>
             {/* 无行情时不再渲染孤立的“—”涨跌幅占位 */}
@@ -1337,7 +1320,7 @@ export function ContractPage() {
               <span className="flex items-center gap-1"><span>{t("Index")}</span><span className="bf-tabular font-mono text-brand-text-secondary">{money(indexPrice, locale)}</span></span>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-brand-text-muted">
+          <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-brand-text-muted md:flex">
             <span>{t("Funding rate cap")} <span className="font-mono text-brand-text-secondary">{fundingRateCapPct}</span></span>
             {fundingCountdown ? <span>{t("Next funding")} <span className="font-mono text-brand-text-secondary">{fundingCountdown}</span></span> : null}
           </div>
@@ -1359,12 +1342,16 @@ export function ContractPage() {
           <>
             <div className="xl:hidden">
               {/* 左右双栏：左下单 + 右紧凑盘口（底边严格齐平），顶部加呼吸间距 */}
-              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] items-stretch gap-2.5 border-t border-brand-border/40 px-3 pt-2 pb-2">
+              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-1 grid grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] md:mt-2.5 items-stretch gap-2.5 border-t border-brand-border/40 px-3 pt-2 pb-2">
                 {/* 左：移动端紧凑下单表单 */}
                 <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : pendingOrderEntry ?? mobileOrderEntry}</div>
 
                 <div role="region" aria-label={t("Reference depth")} className="flex min-w-0 flex-col text-[11px] tabular-nums">
-                  {/* 表头（币安风格：币种名 + 单位分两行） */}
+                  {fundingCountdown ? (
+                    <div className="mb-1 flex items-center justify-end gap-1 whitespace-nowrap text-right text-[10px] text-brand-text-muted md:hidden">
+                      <span>{t("Next funding")}</span><span className="font-mono text-brand-text-secondary">{fundingCountdown}</span>
+                    </div>
+                  ) : null}
                   <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-1 border-b border-brand-border/60 px-1 pb-1 font-semibold leading-tight text-[10px] text-brand-text-muted">
                     <span>{t("Price")}<br />(USDT)</span>
                     <span className="text-right">{t("Quantity")}<br />({baseAsset})</span>
@@ -1409,7 +1396,7 @@ export function ContractPage() {
                         disabled={!canSelectDepthPrice}
                         aria-label={`${t(side === "ask" ? "Sell" : "Buy")} ${fmtPrice(row[0])}`}
                         onClick={() => selectDepthPrice(Number(row[0]), side === "ask" ? "sell" : "buy")}
-                        className="relative grid h-[23px] w-full grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-1 px-1 font-mono leading-none hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent disabled:cursor-default">
+                        className="relative grid h-[22px] w-full grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-1 px-1 font-mono leading-none hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent disabled:cursor-default">
                         <span aria-hidden="true" className={cn("absolute inset-y-0 right-0", side === "ask" ? "bg-brand-danger/[0.12]" : "bg-brand-success/[0.12]")} style={{ width: `${max ? Number(row[1]) / max * 100 : 0}%` }} />
                         <span className={cn("relative text-left", side === "ask" ? "text-brand-danger" : "text-brand-success")}>{fmtPrice(row[0])}</span>
                         <span className="relative text-right text-brand-text-secondary">{fmtSize(row[1])}</span>

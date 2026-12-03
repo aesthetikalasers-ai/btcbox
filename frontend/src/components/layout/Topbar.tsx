@@ -86,7 +86,7 @@ export function Topbar() {
     navigate(query ? `/markets?q=${encodeURIComponent(query)}` : "/markets");
   };
   return (
-    <header className="topbar relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.06] bg-brand-bg/80 px-3 pt-[env(safe-area-inset-top)] backdrop-blur-xl sm:px-4">
+    <header className={cn("topbar relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.06] bg-brand-bg/80 px-3 pt-[env(safe-area-inset-top)] backdrop-blur-xl sm:px-4", /^\/contract\/?$/.test(pathname) && "max-md:h-11")}>
       {/* Faint top edge highlight: reads as glass without a visible gradient. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/[0.12] to-transparent" />
 
