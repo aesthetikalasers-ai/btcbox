@@ -3,7 +3,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, D
 import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, Inbox, Minus, Plus, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { EmptyState } from "../../components/ui/empty-state";
 import { TableSkeleton } from "../../components/ui/loading";
 import { Select } from "../../components/ui/select";
@@ -31,10 +31,10 @@ import { useAuthDialog } from "../../lib/auth-dialog";
 import { useAuth } from "../../lib/auth";
 import { localeTags, useI18n } from "../../lib/i18n";
 import { formatBookSize } from "../../lib/format";
-import { PositionRiskPanel, fromPerpPosition } from "../trade/PositionRiskPanel";
+import { positionRiskMetrics, fromPerpPosition } from "../trade/PositionRiskPanel";
 import { useMarketStreamEvent } from "../../lib/useMarketStreamEvent";
 import { OrderBookDepth } from "../trade/OrderBookDepth";
-import { aggregateLevels, precisionOptionsFor, type DepthPrecision } from "../trade/TerminalOrderBook";
+import { aggregateLevels, precisionOptionsFor, type BookView, type DepthPrecision } from "../trade/TerminalOrderBook";
 import { ChartDrawer } from "../trade/ChartDrawer";
 import { KlinePanel } from "../trade/KlinePanel";
 import { BottomOrderPanel, BottomPanelEmpty } from "../trade/BottomOrderPanel";
@@ -196,7 +196,8 @@ export function ContractPage() {
   // 交易对选择弹窗：深色抽屉，遍历 markets，支持搜索。
   const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
   // 移动端盘口深度聚合精度（点击在可用档位间循环切换）。
-  const [depthStep, setDepthStep] = useState<DepthPrecision>("0.001");
+  const [depthStep, setDepthStep] = useState<DepthPrecision | null>(null);
+  const [depthView, setDepthView] = useState<BookView>("both");
   // Mobile compact order form (Binance-style): open/close intent, quick percentage
   // of available balance, and TP/SL toggle. These are presentation-only helpers;
   // they map onto the existing side / reduceOnly / closePosition order fields.
@@ -231,7 +232,8 @@ export function ContractPage() {
    * the mark price and the user's choice survives while it is still valid.
    */
   const depthOptions = useMemo<DepthPrecision[]>(() => precisionOptionsFor(depthMid), [depthMid]);
-  const effectiveDepthStep: DepthPrecision = depthOptions.includes(depthStep) ? depthStep : depthOptions[0];
+  const effectiveDepthStep: DepthPrecision = depthStep && depthOptions.includes(depthStep)
+    ? depthStep : depthMid && depthMid >= 10 && depthOptions.includes("0.01") ? "0.01" : depthOptions[0];
 
   // The compact book used to print an "≈ $" line under the mid price. The
   // contract is already quoted in USDT, so the line repeated the same price scale
@@ -707,6 +709,7 @@ export function ContractPage() {
   ];
 
   const signedOut = status !== "authenticated";
+  const canSelectDepthPrice = !signedOut && !busy && !currentSavedOrder?.intent && !currentSavedOrder?.invalid;
   const guestOrderEntry = status === "loading" ? <TableSkeleton rows={2} /> : (
     <div className="rounded-lg border border-brand-border bg-brand-surface px-3 py-3 xl:p-4">
       <Button type="button" className="min-h-11 w-full whitespace-normal" onClick={(event) => {
@@ -747,12 +750,14 @@ export function ContractPage() {
   const positionsBody = positionsLoading ? <TableSkeleton rows={2} /> : positionsError ? (
     <p className="p-4 text-sm text-brand-danger" role="alert">{positionsError}</p>
   ) : positions.length === 0 ? (
-    <EmptyState icon={Inbox} title={t("No open positions.")} hint={t("Open a position from the order form and it will appear here.")} />
+    <EmptyState icon={Inbox} title={t("No open positions.")} />
   ) : (
     <div className="space-y-3">
       {positions.map((pos) => {
         const upnl = pnl(pos.unrealized_pnl, locale);
         const rpnl = pos.realized_pnl !== undefined ? pnl(pos.realized_pnl, locale) : null;
+        const { distanceToLiquidationPct, marginRatioPct } = positionRiskMetrics(fromPerpPosition(pos));
+        const riskPct = (value: number | null) => value === null ? EM_DASH : `${money(value, locale, 2)}%`;
         return (
           <div key={pos.position_id} className="space-y-3 rounded-lg border border-brand-border bg-brand-surface-2/50 p-4 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -762,13 +767,17 @@ export function ContractPage() {
               </div>
               {sideBadge(pos.side, t)}
             </div>
-            <div className="grid grid-cols-2 gap-2.5 font-mono sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 font-mono min-[370px]:grid-cols-3 xl:grid-cols-5">
               <div><span className="block text-[10px] text-brand-text-muted">{t("Size")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.quantity, locale, 6)}</span></div>
               <div><span className="block text-[10px] text-brand-text-muted">{t("Entry price")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.entry_price, locale)}</span></div>
               <div><span className="block text-[10px] text-brand-text-muted">{t("Mark price")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.mark_price, locale)}</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Liquidation price")}</span><span className="bf-tabular font-medium text-brand-danger">{money(pos.liquidation_price, locale)}</span></div>
               <div><span className="block text-[10px] text-brand-text-muted">{t("Isolated margin")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.isolated_margin, locale)} USDT</span></div>
               <div><span className="block text-[10px] text-brand-text-muted">{t("Unrealized PnL")}</span><span className={cn("bf-tabular font-bold", upnl.className)}>{upnl.text} USDT</span></div>
+            </div>
+            <div data-testid="perp-position-risk" role="group" aria-label={t("Position risk")} className="grid grid-cols-3 gap-x-2 border-t border-brand-border/50 pt-2.5 font-mono">
+              <div><span className="block text-[10px] text-brand-text-muted">{t("Liquidation price")}</span><span className="bf-tabular font-medium text-brand-danger">{money(pos.liquidation_price, locale)}</span></div>
+              <div><span className="block text-[10px] text-brand-text-muted">{t("To liquidation")}</span><span className="bf-tabular font-medium text-brand-text">{riskPct(distanceToLiquidationPct)}</span></div>
+              <div><span className="block text-[10px] text-brand-text-muted">{t("Margin ratio")}</span><span className="bf-tabular font-medium text-brand-text">{riskPct(marginRatioPct)}</span></div>
             </div>
             {rpnl ? (
               <div className="flex items-center justify-between border-t border-brand-border/40 pt-2 font-mono">
@@ -785,33 +794,10 @@ export function ContractPage() {
     </div>
   );
 
-  // Risk dashboard derived from the server-reported position book. Positions
-  // without a mark/liquidation price render "—" rather than a computed guess;
-  // the panel never fabricates a liquidation distance.
-  const positionRiskCard = (
-    <Card className="border-0 bg-transparent shadow-none">
-      <CardHeader className="border-b border-brand-border/60 pb-3">
-        <CardTitle className="text-sm font-bold">{t("Position risk")}</CardTitle>
-        <CardDescription>{t("Distance to liquidation and margin ratio per position")}</CardDescription>
-      </CardHeader>
-      <CardContent className="pt-4">
-        <PositionRiskPanel
-          positions={positions.map((pos) => ({
-            ...fromPerpPosition(pos),
-            leverage: Number.isFinite(Number(pos.leverage)) ? Number(pos.leverage) : effectiveLeverage,
-          }))}
-          emptyHint="Open a position to see its liquidation distance and margin ratio."
-        />
-      </CardContent>
-    </Card>
-  );
-
-
-
   const openOrdersBody = positionsLoading ? <TableSkeleton rows={2} /> : ordersError ? (
     <p className="p-4 text-sm text-brand-danger" role="alert">{ordersError}</p>
   ) : openOrders.length === 0 ? (
-    <EmptyState icon={Inbox} title={t("No open orders")} hint={t("Open orders will appear here once submitted and before they fill.")} />
+    <EmptyState icon={Inbox} title={t("No open orders")} />
   ) : (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs font-mono">
@@ -848,7 +834,7 @@ export function ContractPage() {
   const mobileHistoryBody = historyError ? (
     <p className="p-4 text-sm text-brand-danger" role="alert">{historyError}</p>
   ) : orderHistory.length === 0 ? (
-    <EmptyState icon={Inbox} title={t("No order history")} hint={t("Filled and cancelled orders will appear here.")} />
+    <EmptyState icon={Inbox} title={t("No order history")} />
   ) : (
     <div className="space-y-2 px-4">
       {orderHistory.map((o) => (
@@ -880,7 +866,7 @@ export function ContractPage() {
       className="flex-1"
       tabs={mobileSegLabels.map(([key, label, count]) => ({ key, label: `${label} (${count})` }))}
       active={mobileSegTab}
-      onActiveChange={(key) => setMobileSegTab(key as "positions" | "open" | "history")}
+      onActiveChange={(key) => { setMobileSegTab(key as "positions" | "open" | "history"); setMobileTabsExpanded(true); }}
       expanded={mobileTabsExpanded}
       onToggle={() => setMobileTabsExpanded((value) => !value)}
     >
@@ -1224,7 +1210,7 @@ export function ContractPage() {
       return positionsLoading ? <TableSkeleton rows={2} /> : historyError ? (
         <p className="p-4 text-sm text-brand-danger" role="alert">{historyError}</p>
       ) : orderHistory.length === 0 ? (
-        <EmptyState icon={Inbox} title={t("No order history")} hint={t("Filled and cancelled orders will appear here.")} />
+        <EmptyState icon={Inbox} title={t("No order history")} />
       ) : (
         <div className="overflow-x-auto"><table className="w-full text-left text-xs font-mono">
           <thead><tr className="border-b border-brand-border/40 text-brand-text-muted"><th className="px-2 py-2 font-medium">{t("Symbol")}</th><th className="px-2 py-2 font-medium">{t("Type")}</th><th className="px-2 py-2 font-medium">{t("Side")}</th><th className="px-2 py-2 text-right font-medium">{t("Price")}</th><th className="px-2 py-2 text-right font-medium">{t("Quantity")}</th><th className="px-2 py-2 font-medium">{t("Status")}</th></tr></thead>
@@ -1245,7 +1231,7 @@ export function ContractPage() {
       return tabLoading ? <TableSkeleton rows={2} /> : tabError ? (
         <p className="p-4 text-sm text-brand-danger" role="alert">{tabError}</p>
       ) : trades.length === 0 ? (
-        <EmptyState icon={Inbox} title={t("No trades yet")} hint={t("Your executed trades for this market will appear here.")} />
+        <EmptyState icon={Inbox} title={t("No trades yet")} />
       ) : (
         <div className="overflow-x-auto"><table className="w-full text-left text-xs font-mono">
           <thead><tr className="border-b border-brand-border/40 text-brand-text-muted"><th className="px-2 py-2 font-medium">{t("Side")}</th><th className="px-2 py-2 text-right font-medium">{t("Price")}</th><th className="px-2 py-2 text-right font-medium">{t("Quantity")}</th><th className="px-2 py-2 font-medium">{t("Time")}</th></tr></thead>
@@ -1263,7 +1249,7 @@ export function ContractPage() {
     return tabLoading ? <TableSkeleton rows={2} /> : tabError ? (
       <p className="p-4 text-sm text-brand-danger" role="alert">{tabError}</p>
     ) : funding.length === 0 ? (
-      <EmptyState icon={Inbox} title={t("No funding payments yet")} hint={t("Funding payments are settled periodically and will appear here.")} />
+      <EmptyState icon={Inbox} title={t("No funding payments yet")} />
     ) : (
       <div className="overflow-x-auto"><table className="w-full text-left text-xs font-mono">
         <thead><tr className="border-b border-brand-border/40 text-brand-text-muted"><th className="px-2 py-2 font-medium">{t("Time")}</th><th className="px-2 py-2 text-right font-medium">{t("Funding rate")}</th><th className="px-2 py-2 text-right font-medium">{t("Mark price")}</th><th className="px-2 py-2 text-right font-medium">{t("Funding payment")}</th></tr></thead>
@@ -1347,6 +1333,10 @@ export function ContractPage() {
               <span className="flex items-center gap-1"><span>{t("Index")}</span><span className="bf-tabular font-mono text-brand-text-secondary">{money(indexPrice, locale)}</span></span>
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-brand-text-muted">
+            <span>{t("Funding rate cap")} <span className="font-mono text-brand-text-secondary">{fundingRateCapPct}</span></span>
+            <span>{t("Next funding")} <span className="font-mono text-brand-text-secondary">{fundingCountdown || EM_DASH}</span></span>
+          </div>
         </header>
 
 
@@ -1365,27 +1355,13 @@ export function ContractPage() {
           <>
             <div className="xl:hidden">
               {/* 左右双栏：左下单 + 右紧凑盘口（底边严格齐平），顶部加呼吸间距 */}
-              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2 border-t border-brand-border/40 px-4 pt-2">
+              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2.5 border-t border-brand-border/40 px-4 pt-2">
                 {/* 左：移动端紧凑下单表单 */}
                 <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : pendingOrderEntry ?? mobileOrderEntry}</div>
 
-                {/* 右：Binance 紧凑盘口（顶部对齐；底部预留 36px 折叠条 + 32px 呼吸间距，
-                    精度/视图控件在首屏即可点击，不被常驻 K 线折叠条盖住；右侧保留 12px 呼吸边距） */}
-                <div role="region" aria-label={t("Reference depth")} className="flex min-w-0 flex-col justify-start pr-3 pb-[68px] text-[11px] tabular-nums">
-                  {/* 资金费率上限与下一次结算时间分开显示，避免把上限误读为当前资金费率。 */}
-                  <div className="space-y-0.5 pb-1 text-[11px]">
-                    <div className="flex items-start justify-between gap-1">
-                      <span className="min-w-0 break-words text-brand-text-muted">{t("Funding rate cap")}</span>
-                      <span className="font-mono font-semibold tabular-nums text-brand-text-secondary">{fundingRateCapPct}</span>
-                    </div>
-                    <div className="flex items-start justify-between gap-1">
-                      <span className="min-w-0 break-words text-brand-text-muted">{t("Next funding")}</span>
-                      <span className="font-mono tabular-nums text-brand-text-muted">{fundingCountdown || "—"}</span>
-                    </div>
-                  </div>
-
+                <div role="region" aria-label={t("Reference depth")} className="flex min-w-0 flex-col text-[11px] tabular-nums">
                   {/* 表头（币安风格：币种名 + 单位分两行） */}
-                  <div className="grid grid-cols-[1.1fr_0.9fr] border-b border-white/5 pb-0.5 font-semibold leading-tight text-[10px] text-brand-text-muted">
+                  <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-1 border-b border-brand-border/60 px-1 pb-1 font-semibold leading-tight text-[10px] text-brand-text-muted">
                     <span>{t("Price")}<br />(USDT)</span>
                     <span className="text-right">{t("Quantity")}<br />({baseAsset})</span>
                   </div>
@@ -1418,43 +1394,33 @@ export function ContractPage() {
                         : Number(v).toLocaleString("en-US", { minimumFractionDigits: bookDecimals, maximumFractionDigits: bookDecimals })
                     );
                     const fmtSize = (v: unknown) => formatBookSize(v as string | number, sizeDecimals);
+                    const selectDepthPrice = (p: number, direction?: "buy" | "sell") => {
+                      if (signedOut || orderLock.current || currentSavedOrder?.intent || currentSavedOrder?.invalid) return;
+                      setOrderType("limit");
+                      if (direction) setSide(direction);
+                      setPrice(String(p));
+                    };
+                    const renderDepthRow = (row: [string, string], side: "ask" | "bid") => (
+                      <button key={row[0]} type="button" data-side={side}
+                        disabled={!canSelectDepthPrice}
+                        aria-label={`${t(side === "ask" ? "Sell" : "Buy")} ${fmtPrice(row[0])}`}
+                        onClick={() => selectDepthPrice(Number(row[0]), side === "ask" ? "sell" : "buy")}
+                        className="relative grid h-[23px] w-full grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-1 px-1 font-mono leading-none hover:brightness-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent disabled:cursor-default">
+                        <span aria-hidden="true" className={cn("absolute inset-y-0 right-0", side === "ask" ? "bg-brand-danger/[0.12]" : "bg-brand-success/[0.12]")} style={{ width: `${max ? Number(row[1]) / max * 100 : 0}%` }} />
+                        <span className={cn("relative text-left", side === "ask" ? "text-brand-danger" : "text-brand-success")}>{fmtPrice(row[0])}</span>
+                        <span className="relative text-right text-brand-text-secondary">{fmtSize(row[1])}</span>
+                      </button>
+                    );
                     return (
                       <>
-                        <div className="flex flex-col space-y-0.5">
-                          {asks.map((row, i) => {
-                            const depth = max ? (Number(row[1]) / max) * 100 : 0;
-                            return (
-                              <div key={`a${i}`} data-side="ask" role="button" tabIndex={0} aria-label={`${t("Sell")} ${fmtPrice(row[0])}`}
-                                onClick={() => { setOrderType("limit"); setSide("sell"); setPrice(String(row[0])); }}
-                                className="relative grid cursor-pointer grid-cols-[1.1fr_0.9fr] h-[24px] leading-[24px] text-[11px] transition-colors hover:brightness-125">
-                                <span className="absolute inset-y-0 right-0 bg-brand-danger/15 transition-all duration-150" style={{ width: `${depth}%` }} />
-                                <span className="relative text-left text-brand-danger">{fmtPrice(row[0])}</span>
-                                <span className="relative text-right text-brand-text-secondary">{fmtSize(row[1])}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                        <div className="my-0.5 text-center leading-tight">
-                          <button type="button" onClick={() => { setOrderType("limit"); if (depthMid !== undefined) setPrice(String(depthMid)); }}
-                            aria-label={`${t("Last price")} ${fmtPrice(depthMid)}`}
-                            className="mx-auto block cursor-pointer text-[17px] font-bold leading-none text-brand-success hover:brightness-125">
-                            {fmtPrice(depthMid)}
-                          </button>
-                        </div>
-                        <div className="flex flex-col space-y-0.5">
-                          {bids.map((row, i) => {
-                            const depth = max ? (Number(row[1]) / max) * 100 : 0;
-                            return (
-                              <div key={`b${i}`} data-side="bid" role="button" tabIndex={0} aria-label={`${t("Buy")} ${fmtPrice(row[0])}`}
-                                onClick={() => { setOrderType("limit"); setSide("buy"); setPrice(String(row[0])); }}
-                                className="relative grid cursor-pointer grid-cols-[1.1fr_0.9fr] h-[24px] leading-[24px] text-[11px] transition-colors hover:brightness-125">
-                                <span className="absolute inset-y-0 right-0 bg-brand-success/15 transition-all duration-150" style={{ width: `${depth}%` }} />
-                                <span className="relative text-left text-brand-success">{fmtPrice(row[0])}</span>
-                                <span className="relative text-right text-brand-text-secondary">{fmtSize(row[1])}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        {depthView !== "bids" ? <div data-testid="perp-mobile-asks">{asks.map((r) => renderDepthRow(r, "ask"))}</div> : null}
+                        <button type="button" disabled={!canSelectDepthPrice || depthMid === undefined}
+                          onClick={() => { if (depthMid !== undefined) selectDepthPrice(depthMid); }}
+                          className="my-1 flex min-h-7 w-full flex-wrap items-center justify-between gap-x-1 border-y border-brand-border/60 px-1 text-left disabled:cursor-default">
+                          <span className="text-[10px] text-brand-text-muted">{displayPriceLabel}</span>
+                          <span className="font-mono text-[13px] font-bold text-brand-text">{fmtPrice(depthMid)}</span>
+                        </button>
+                        {depthView !== "asks" ? <div data-testid="perp-mobile-bids">{bids.map((r) => renderDepthRow(r, "bid"))}</div> : null}
                       </>
                     );
                   })()}
@@ -1470,17 +1436,18 @@ export function ContractPage() {
                         <span className="text-brand-danger">{depthRatio.askPct.toFixed(2)}%</span>
                       </div>
                     ) : null}
-                    <div className="flex items-center gap-1">
-                      <button type="button"
-                        onClick={() => setDepthStep(depthOptions[(depthOptions.indexOf(effectiveDepthStep) + 1) % depthOptions.length])}
-                        className="flex h-7 flex-1 items-center justify-between rounded-md bg-brand-surface-2 px-2 text-[11px] leading-none text-brand-text">
-                        <span>{effectiveDepthStep}</span>
-                        <span className="text-[10px] leading-none text-brand-text-muted">▾</span>
-                      </button>
-                      <button type="button" aria-label={t("Order book view")}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand-surface-2 text-brand-text-muted">
-                        <span className="text-[11px] leading-none">☰</span>
-                      </button>
+                    <div className="flex items-center justify-between gap-1">
+                      <select aria-label={t("Order book precision")} value={effectiveDepthStep}
+                        onChange={(event) => setDepthStep(event.target.value as DepthPrecision)}
+                        className="h-8 min-w-0 max-w-[55%] rounded-md border border-brand-border bg-brand-surface-2 px-0.5 text-[10px] text-brand-text">
+                        {depthOptions.map((step) => <option key={step} value={step}>{step}</option>)}
+                      </select>
+                      <div role="group" aria-label={t("Order book view")} className="flex shrink-0 gap-px rounded-md border border-brand-border bg-brand-surface-2 p-px">
+                        {([["both", "☰", "Both sides"], ["asks", "△", "Asks only"], ["bids", "▽", "Bids only"]] as const).map(([mode, glyph, label]) => (
+                          <button key={mode} type="button" aria-label={t(label)} aria-pressed={depthView === mode} onClick={() => setDepthView(mode)}
+                            className={cn("h-7 w-[21px] rounded text-[10px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent", depthView === mode ? "bg-brand-surface-hover text-brand-text" : "text-brand-text-muted")}>{glyph}</button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1490,7 +1457,6 @@ export function ContractPage() {
               {!signedOut ? <div className="mt-1 flex flex-1 flex-col">
                 <div className="px-4">{actionFeedbackView}</div>
                 {mobilePositionsAndOrders}
-                {positionsError ? <p className="px-4 text-xs text-brand-danger" role="alert">{positionsError}</p> : null}
               </div> : null}
             </div>
 
@@ -1499,13 +1465,12 @@ export function ContractPage() {
                 <KlinePanel symbol={selectedMarket?.symbol ?? symbol ?? "BTCUSDT"} height={468} />
               </section>
               <section aria-label={t("Reference depth")} className="min-w-[300px] overflow-hidden rounded-xl">
-                <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={liveDepth.state} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} hideHeading onPriceSelect={(selectedPrice, selectedSide) => { setOrderType("limit"); if (selectedSide) setSide(selectedSide); setPrice(String(selectedPrice)); }} /></div>
+                <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={liveDepth.state} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} hideHeading onPriceSelect={canSelectDepthPrice ? (selectedPrice, selectedSide) => { if (orderLock.current) return; setOrderType("limit"); if (selectedSide) setSide(selectedSide); setPrice(String(selectedPrice)); } : undefined} /></div>
               </section>
               <section aria-label={t("Place order")} className="min-w-[350px] overflow-hidden rounded-xl border border-brand-border bg-brand-surface">
                 <div className="max-h-[500px] overflow-y-auto overscroll-contain">{signedOut ? guestOrderEntry : pendingOrderEntry ?? orderEntryCard}</div>
               </section>
               {!signedOut ? <div className="col-span-full min-w-0">{actionFeedbackView}{historyCard}</div> : null}
-              {!signedOut ? <div className="col-span-full min-w-0">{positionRiskCard}</div> : null}
             </div>
           </>
         ) : null}

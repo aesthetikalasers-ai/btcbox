@@ -932,6 +932,17 @@ test("perpetual mobile depth remains six levels without changing the compact wor
   expect(bookBox).not.toBeNull();
   expect(Math.abs(entryBox!.y - bookBox!.y)).toBeLessThanOrEqual(8);
   expect(Math.abs((entryBox!.y + entryBox!.height) - (bookBox!.y + bookBox!.height))).toBeLessThanOrEqual(2);
+  // The formerly decorative mode button now switches depth views; precision changes only display.
+  await workspace.getByRole("button", { name: "Bids only" }).click();
+  await expect(asks).toHaveCount(0);
+  await expect(bids).toHaveCount(6);
+  await workspace.getByRole("button", { name: "Asks only" }).click();
+  await expect(asks).toHaveCount(6);
+  await expect(bids).toHaveCount(0);
+  await workspace.getByRole("button", { name: "Both sides" }).click();
+  await expect(bids).toHaveCount(6);
+  await workspace.getByRole("combobox", { name: "Order book precision" }).selectOption("1");
+  await expect(asks.first()).toHaveAttribute("aria-label", /^Sell 65,00[1-8]$/);
   // No submit action is invoked; mobile order-entry markup and geometry stay untouched.
 });
 

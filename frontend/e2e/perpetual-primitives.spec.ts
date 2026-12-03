@@ -18,7 +18,6 @@ import { expect, test, type Page } from "@playwright/test";
  */
 const SURFACE_2 = "rgb(18, 22, 28)"; // --color-brand-surface-2 #12161C
 const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
-const TEXT_MUTED = "rgb(166, 176, 189)"; // --color-brand-text-muted #A6B0BD
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
 async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
@@ -167,7 +166,10 @@ test("perpetual form controls and empty states keep their primitive styles", asy
   expect(block.iconColor).toBe(ACCENT);
   expect(block.titleColor).toBe(TEXT);
   expect(block.titleSize).toBe("14px");
-  expect(block.hintColor).toBe(TEXT_MUTED);
+  expect(block.hintColor).toBe("");
+  await expect(empty.getByText("No open orders", { exact: true })).toBeVisible();
+  await expect(desktopTerminal.getByText("Open orders will appear here once submitted and before they fill.")).toHaveCount(0);
+  await expect(page.getByTestId("perp-position-risk")).toHaveCount(0);
 });
 
 
@@ -199,6 +201,58 @@ test("trade interaction QA perpetual guests can view reference data without seei
   await expect(desktop.getByRole("button", { name: "Sign in to trade", exact: true })).toBeVisible();
   await expect(desktop.locator("form")).toHaveCount(0);
   await expect(desktop.locator('[data-depth-side="ask"]').first()).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("trade interaction QA perpetual low-priced depth preserves neighboring levels", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page);
+  await page.route("**/api/perpetual/markets", route => route.fulfill({ json: { ok: true, markets: [{
+    symbol: "ADAUSDT", base_asset: "ADA", quote_asset: "USDT", status: "trading", max_leverage: 50,
+    price_tick: "0.0001", quantity_step: "1", min_quantity: "1", funding_interval_sec: 28800,
+    funding_rate_cap: 0.0075, mark_price: "0.1400", index_price: "0.1400",
+  }] } }));
+  await page.route("**/api/depth**", route => route.fulfill({ json: {
+    ok: true, source: "layout-fixture", snapshotTs: Math.floor(Date.now() / 1000),
+    asks: [["0.1401", "10"], ["0.1402", "20"]], bids: [["0.1399", "11"], ["0.1398", "21"]],
+  } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const book = page.getByRole("region", { name: "Reference depth" }).filter({ visible: true });
+    await expect(book.getByRole("button", { name: "Sell 0.1401", exact: true })).toBeVisible();
+    await expect(book.getByRole("button", { name: "Sell 0.1402", exact: true })).toBeVisible();
+    await expect(book.getByRole("button", { name: "Buy 0.1399", exact: true })).toBeVisible();
+  }
+});
+
+test("trade interaction QA perpetual risk belongs to its holding on both layouts", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page);
+  await page.route("**/api/perpetual/positions", (route) => route.fulfill({ json: {
+    ok: true, positions: [
+      { position_id: "test-long", symbol: "BTCUSDT", side: "long", quantity: "0.001", entry_price: "64000", mark_price: "65000", liquidation_price: "60000", isolated_margin: "6.5", unrealized_pnl: "1", realized_pnl: "0", leverage: 10 },
+      { position_id: "test-short", symbol: "ETHUSDT", side: "short", quantity: "0.1", entry_price: "2000", mark_price: null, liquidation_price: null, isolated_margin: "20", realized_pnl: "0", leverage: 10 },
+    ],
+  } }));
+  const writes: string[] = [];
+  page.on("request", r => {
+    if (new URL(r.url()).pathname.startsWith("/api/perpetual/") && r.method() !== "GET") writes.push(r.method());
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/contract");
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const positions = page.getByRole("tab", { name: /^Positions/ }).filter({ visible: true });
+    await positions.click();
+    const risks = page.getByTestId("perp-position-risk").filter({ visible: true });
+    await expect(risks).toHaveCount(2);
+    await expect(risks.nth(0)).toContainText("7.69%");
+    await expect(risks.nth(0)).toContainText("10%");
+    await expect(risks.nth(1)).toContainText("—");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.getByRole("tab", { name: /^Open orders/ }).filter({ visible: true }).click();
+    await expect(risks).toHaveCount(0);
+  }
   expect(writes).toEqual([]);
 });
 

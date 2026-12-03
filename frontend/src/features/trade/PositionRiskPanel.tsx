@@ -88,6 +88,12 @@ function buildRow(input: RiskInput): RiskRow {
   return { input, markPrice: mark, liquidationPrice: liq, distanceToLiquidationPct, marginRatioPct, pnlPct, riskScore, tone };
 }
 
+/** Read-only metrics shown with each perpetual holding, without the standalone gauge. */
+export function positionRiskMetrics(input: RiskInput) {
+  const { distanceToLiquidationPct, marginRatioPct } = buildRow(input);
+  return { distanceToLiquidationPct, marginRatioPct };
+}
+
 const TONE_BAR: Record<RiskRow["tone"], string> = {
   safe: "bg-brand-accent",
   warn: "bg-[#F0B90B]",

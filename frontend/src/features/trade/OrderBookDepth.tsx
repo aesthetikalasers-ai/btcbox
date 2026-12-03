@@ -53,7 +53,7 @@ function decimalsFor(precision: number): number {
 export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", levels = 6, compact = false, midLabel, sourceLabel, hideHeading = false, onPriceSelect }: { mid?: number; book: DepthLevels | null; streamState?: "idle" | "connecting" | "live" | "degraded" | "closed"; baseAsset?: string; levels?: number; compact?: boolean; midLabel?: string; sourceLabel?: string; hideHeading?: boolean; onPriceSelect?: (price: number, side?: "buy" | "sell") => void }) {
   const { t, language } = useI18n();
   const numberLocale = localeTags[language] || "en-US";
-  const [precision, setPrecision] = useState<number>(0.01);
+  const [precision, setPrecision] = useState<number | null>(null);
   const [view, setView] = useState<ViewMode>("both");
   /* Bucket sizes follow the traded price: a fixed 0.01 ladder merges a 0.15
      market's ticks, while a fixed 0.0001 ladder is noise on BTC. The finest
@@ -62,7 +62,8 @@ export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", leve
     const derived = precisionOptionsFor(Number(mid)).map(Number);
     return derived.length ? derived : [...FALLBACK_PRECISIONS];
   }, [mid]);
-  const effectivePrecision = precisionOptions.includes(precision) ? precision : precisionOptions[0];
+  const defaultPrecision = mid && mid >= 10 && precisionOptions.includes(0.01) ? 0.01 : precisionOptions[0];
+  const effectivePrecision = precision !== null && precisionOptions.includes(precision) ? precision : defaultPrecision;
   const decimals = decimalsFor(effectivePrecision);
   const levelled = useMemo(() => ({
     asks: book ? levelsFromBook(book.asks, "ask", effectivePrecision, levels) : [],
@@ -94,11 +95,11 @@ export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", leve
 
   return (
     <Card className={cn("border-brand-border bg-brand-surface", compact ? "flex h-full flex-col" : "")}>
-      <CardHeader className={cn("flex flex-row items-center justify-between gap-2 pb-2", compact ? "px-3 pt-3" : "")}>
-        <div className="flex min-w-0 items-center gap-2">
+      <CardHeader className={cn("flex flex-row items-center justify-between gap-2 pb-2", compact ? "px-3 pt-3" : "", hideHeading && !sourceLabel ? "justify-end" : "")}>
+        {(!hideHeading || sourceLabel) ? <div className="flex min-w-0 items-center gap-2">
           {hideHeading ? null : <CardTitle className="text-sm font-semibold tracking-normal">{t("Order book")}</CardTitle>}
           {sourceLabel ? <span className="shrink-0 rounded border border-brand-border/70 px-1 py-0.5 text-[9px] font-medium leading-none text-brand-text-muted">{sourceLabel}</span> : null}
-        </div>
+        </div> : null}
         <div className="flex items-center gap-1">
           {/* Precision selector — compact segmented control, touch-friendly. */}
           <div className="flex items-center rounded-md border border-brand-border/60 bg-brand-surface-2/60 p-0.5" role="group" aria-label={t("Order book precision")}>
@@ -119,10 +120,11 @@ export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", leve
           </div>
           {/* View toggle: combined / asks-only / bids-only. */}
           <div className="flex items-center rounded-md border border-brand-border/60 bg-brand-surface-2/60 p-0.5" role="group" aria-label={t("Order book view")}>
-            {([["both", "☰"], ["asks", "△"], ["bids", "▽"]] as const).map(([mode, glyph]) => (
+            {([["both", "☰", "Both sides"], ["asks", "△", "Asks only"], ["bids", "▽", "Bids only"]] as const).map(([mode, glyph, label]) => (
               <button
                 key={mode}
                 type="button"
+                aria-label={t(label)}
                 aria-pressed={view === mode}
                 onClick={() => setView(mode)}
                 className={cn(
