@@ -220,7 +220,7 @@ BTCBOX 是**机构级深色交易终端**，不是营销页。
 ### 10.1 执行命令
 
 ```sh
-npm install --prefix frontend
+npm ci --prefix frontend
 npm run lint --prefix frontend            # tsc --noEmit
 npm run build --prefix frontend           # tsc -b && vite build
 npm run check:i18n --prefix frontend      # 词典覆盖 + t() key 校验

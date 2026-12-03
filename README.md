@@ -26,10 +26,12 @@ DATABASE_URL=postgresql://... BTCBOX_BOOTSTRAP_CONFIRM=YES npm run bootstrap:emp
 
 For a remote Supabase target, also set `BTCBOX_ALLOW_REMOTE_BOOTSTRAP=YES` only after confirming the exact project and empty schema. The bootstrap refuses existing BTCBOX tables, excludes legacy import/staging SQL and automated chain verification, and does not run as part of CI.
 
+The frontend lockfile is committed so CI and deployments use the same dependency versions. When changing frontend dependencies, use npm to update and commit both `frontend/package.json` and `frontend/package-lock.json`.
+
 The frontend can also be checked independently:
 
 ```sh
-npm install --prefix frontend
+npm ci --prefix frontend
 npm run lint --prefix frontend
 npm run build --prefix frontend
 npm run check:i18n --prefix frontend
