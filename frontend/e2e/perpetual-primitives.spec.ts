@@ -231,7 +231,9 @@ test("trade interaction QA perpetual risk belongs to its holding on both layouts
   await page.route("**/api/perpetual/positions", (route) => route.fulfill({ json: {
     ok: true, positions: [
       { position_id: "test-long", symbol: "BTCUSDT", side: "long", quantity: "0.001", entry_price: "64000", mark_price: "65000", liquidation_price: "60000", isolated_margin: "6.5", unrealized_pnl: "1", realized_pnl: "0", leverage: 10 },
-      { position_id: "test-short", symbol: "ETHUSDT", side: "short", quantity: "0.1", entry_price: "2000", mark_price: null, liquidation_price: null, isolated_margin: "20", realized_pnl: "0", leverage: 10 },
+      { position_id: "test-short", symbol: "ETHUSDT", side: "short", quantity: "0.1", entry_price: "2000", mark_price: "2200", liquidation_price: "2100", isolated_margin: "20", realized_pnl: "0", leverage: 10 },
+      { position_id: "test-long-crossed", symbol: "ADAUSDT", side: "long", quantity: "50", entry_price: "1", mark_price: "0.89", liquidation_price: "0.90", isolated_margin: "5", realized_pnl: "0", leverage: 10 },
+      { position_id: "test-missing", symbol: "SOLUSDT", side: "short", quantity: "1", entry_price: "100", mark_price: null, liquidation_price: null, isolated_margin: "20", realized_pnl: "0", leverage: 10 },
     ],
   } }));
   const writes: string[] = [];
@@ -245,10 +247,12 @@ test("trade interaction QA perpetual risk belongs to its holding on both layouts
     const positions = page.getByRole("tab", { name: /^Positions/ }).filter({ visible: true });
     await positions.click();
     const risks = page.getByTestId("perp-position-risk").filter({ visible: true });
-    await expect(risks).toHaveCount(2);
+    await expect(risks).toHaveCount(4);
     await expect(risks.nth(0)).toContainText("7.69%");
-    await expect(risks.nth(0)).toContainText("10%");
-    await expect(risks.nth(1)).toContainText("—");
+    await expect(risks.nth(1).getByText("0%", { exact: true })).toBeVisible();
+    await expect(risks.nth(2).getByText("0%", { exact: true })).toBeVisible();
+    await expect(risks.nth(3)).toContainText("—");
+    await expect(page.getByText("Margin ratio", { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.getByRole("tab", { name: /^Open orders/ }).filter({ visible: true }).click();
     await expect(risks).toHaveCount(0);

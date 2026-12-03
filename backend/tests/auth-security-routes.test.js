@@ -125,6 +125,7 @@ function harness(marker = {}, options = {}) {
     if (id === './admin-rbac') return require('../admin-rbac');
     if (id === './bank-account-validation') return require('../bank-account-validation');
     if (id === './market-gateway') return require('../market-gateway');
+    if (id === './perpetual-risk-display') return require('../perpetual-risk-display');
     if (id === './seconds-policy-readiness') return { hasActiveVersionedSecondsPolicy: async () => false };
     return require(id);
   };

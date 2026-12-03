@@ -757,7 +757,8 @@ export function ContractPage() {
       {positions.map((pos) => {
         const upnl = pnl(pos.unrealized_pnl, locale);
         const rpnl = pos.realized_pnl !== undefined ? pnl(pos.realized_pnl, locale) : null;
-        const { distanceToLiquidationPct, marginRatioPct } = positionRiskMetrics(fromPerpPosition(pos));
+        const { distanceToLiquidationPct } = positionRiskMetrics(fromPerpPosition(pos));
+        const liquidationEstimate = Number(pos.liquidation_price) > 0 ? `≈ ${money(pos.liquidation_price, locale)}` : EM_DASH;
         const riskPct = (value: number | null) => value === null ? EM_DASH : `${money(value, locale, 2)}%`;
         return (
           <div key={pos.position_id} className="space-y-3 border-b border-brand-border/60 px-4 py-3 text-xs last:border-b-0 xl:rounded-lg xl:border xl:bg-brand-surface-2/50 xl:p-4 xl:last:border-b">
@@ -775,10 +776,9 @@ export function ContractPage() {
               <div><span className="block text-[10px] text-brand-text-muted">{t("Isolated margin")}</span><span className="bf-tabular font-medium text-brand-text">{money(pos.isolated_margin, locale)} USDT</span></div>
               <div><span className="block text-[10px] text-brand-text-muted">{t("Unrealized PnL")}</span><span className={cn("bf-tabular font-bold", upnl.className)}>{upnl.text} USDT</span></div>
             </div>
-            <div data-testid="perp-position-risk" role="group" aria-label={t("Position risk")} className="grid grid-cols-3 gap-x-2 border-t border-brand-border/50 pt-2.5 font-mono">
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Liquidation price")}</span><span className="bf-tabular font-medium text-brand-danger">{money(pos.liquidation_price, locale)}</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("To liquidation")}</span><span className="bf-tabular font-medium text-brand-text">{riskPct(distanceToLiquidationPct)}</span></div>
-              <div><span className="block text-[10px] text-brand-text-muted">{t("Margin ratio")}</span><span className="bf-tabular font-medium text-brand-text">{riskPct(marginRatioPct)}</span></div>
+            <div data-testid="perp-position-risk" role="group" aria-label={t("Position risk")} className="grid grid-cols-2 gap-x-2 border-t border-brand-border/50 pt-2.5 font-mono">
+              <div><span className="block text-[10px] text-brand-text-muted">{t("Liquidation price")}</span><span className="bf-tabular font-medium text-brand-danger">{liquidationEstimate}</span></div>
+              <div><span className="block text-[10px] text-brand-text-muted">{t("To liquidation")}</span><span className={cn("bf-tabular font-medium", distanceToLiquidationPct === 0 ? "text-brand-danger" : "text-brand-text")}>{riskPct(distanceToLiquidationPct)}</span></div>
             </div>
             {rpnl ? (
               <div className="flex items-center justify-between border-t border-brand-border/40 pt-2 font-mono">
@@ -1336,7 +1336,7 @@ export function ContractPage() {
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-brand-text-muted">
             <span>{t("Funding rate cap")} <span className="font-mono text-brand-text-secondary">{fundingRateCapPct}</span></span>
-            <span>{t("Next funding")} <span className="font-mono text-brand-text-secondary">{fundingCountdown || EM_DASH}</span></span>
+            {fundingCountdown ? <span>{t("Next funding")} <span className="font-mono text-brand-text-secondary">{fundingCountdown}</span></span> : null}
           </div>
         </header>
 
@@ -1356,7 +1356,7 @@ export function ContractPage() {
           <>
             <div className="xl:hidden">
               {/* 左右双栏：左下单 + 右紧凑盘口（底边严格齐平），顶部加呼吸间距 */}
-              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2.5 border-t border-brand-border/40 px-4 pt-2 pb-2">
+              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] items-stretch gap-2.5 border-t border-brand-border/40 px-3 pt-2 pb-2">
                 {/* 左：移动端紧凑下单表单 */}
                 <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : pendingOrderEntry ?? mobileOrderEntry}</div>
 

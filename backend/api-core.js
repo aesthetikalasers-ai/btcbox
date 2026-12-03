@@ -6,6 +6,7 @@ const { hasAdminPermission } = require('./admin-rbac');
 const { isValidIban } = require('./bank-account-validation');
 const { hasActiveVersionedSecondsPolicy } = require('./seconds-policy-readiness');
 const { getUsdtUsd, DEFAULT_SYMBOLS } = require('./market-gateway');
+const { estimatePerpetualLiquidationPrice } = require('./perpetual-risk-display');
 
 const SESSION_COOKIE = 'session_token';
 const PBKDF2_ITER = 100000;
@@ -3785,22 +3786,34 @@ async function handleRequest(event, context) {
     if (!perpetualEngineRequested()) return json({ ok: true, positions: [], perpetual_enabled: false });
     try {
       const positions = await perpRestGet('perpetual_positions?select=id,symbol,side,quantity,entry_price,isolated_margin,realized_pnl,funding_paid,last_mark_price,created_at&user_id=eq.' + encodeURIComponent(String(user.uid)) + '&closed_at=is.null&order=symbol.asc');
+      const symbols = [...new Set(positions.map((p) => p.symbol).filter((symbol) => typeof symbol === 'string' && /^[A-Z0-9]{2,20}USDT$/.test(symbol)))];
+      let riskMarkets = new Map();
+      if (symbols.length) {
+        // Not filtered by enabled: a halted market can still have open positions.
+        const settings = await perpRestGet('perpetual_markets?select=symbol,maintenance_margin_rate,mark_price_stale_sec&symbol=in.(' + symbols.join(',') + ')').catch(() => []);
+        riskMarkets = new Map(settings.map((market) => [market.symbol, market]));
+      }
       const out = [];
       for (const p of positions) {
         let mark = null, unrealized = null, estLiqPrice = null, roePct = null;
+        const marketRisk = riskMarkets.get(p.symbol);
+        const ageLimit = Number(marketRisk?.mark_price_stale_sec);
+        const hasMarketAge = Number.isInteger(ageLimit) && ageLimit > 0;
         try {
           const base = process.env.SUPABASE_URL.replace(/\/+$/, '');
-          const mr = await fetch(base + '/rest/v1/rpc/perp_latest_mark_price', { method: 'POST', headers: supabaseHeaders(), body: JSON.stringify({ p_symbol: p.symbol, p_max_age_sec: 300 }) });
+          const mr = await fetch(base + '/rest/v1/rpc/perp_latest_mark_price', { method: 'POST', headers: supabaseHeaders(), body: JSON.stringify({ p_symbol: p.symbol, p_max_age_sec: hasMarketAge ? ageLimit : 300 }) });
           const markRows = await mr.json().catch(() => []);
-          if (Array.isArray(markRows) && markRows.length && markRows[0] && Number(markRows[0].mark_price) > 0) {
+          if (mr.ok && Array.isArray(markRows) && markRows[0] &&
+              markRows[0].status !== 'stale' && Number(markRows[0].mark_price) > 0) {
             mark = Number(markRows[0].mark_price);
             const qty = Number(p.quantity), entry = Number(p.entry_price), margin = Number(p.isolated_margin);
             const dir = p.side === 'long' ? 1 : -1;
             unrealized = dir * (mark - entry) * qty; // display-only estimate; settlement is DB-side
             roePct = margin > 0 ? (unrealized / margin) * 100 : null;
-            const notional = qty * mark;
-            // est. liquidation price (display only; authoritative liquidation is DB-side perp_liquidate_position)
-            estLiqPrice = p.side === 'long' ? entry * (1 - margin / notional) : entry * (1 + margin / notional);
+            const markAge = Number(markRows[0].age_sec);
+            if (hasMarketAge && markRows[0].age_sec != null && Number.isFinite(markAge) && markAge >= 0 && markAge <= ageLimit) {
+              estLiqPrice = estimatePerpetualLiquidationPrice(p, marketRisk.maintenance_margin_rate);
+            }
           }
         } catch (_) { /* mark unavailable; return position without estimate */ }
         out.push({ position_id: p.id, symbol: p.symbol, side: p.side, quantity: p.quantity, entry_price: p.entry_price,
