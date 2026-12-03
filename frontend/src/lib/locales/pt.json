@@ -446,6 +446,7 @@
   "Sign in with email": "Iniciar sessão com email",
   "Create account with email": "Criar conta com email",
   "Forgot password?": "Esqueceu-se da palavra-passe?",
+  "Could not sign in with that email and password. Check your details, use your original sign-in method, or choose Forgot password.": "Não foi possível iniciar sessão com esse e-mail e palavra-passe. Verifique os dados, use o método original ou escolha a recuperação da palavra-passe.",
   "OR CONTINUE WITH GOOGLE": "OU CONTINUAR COM GOOGLE",
   "OR SIGN UP WITH GOOGLE": "OU REGISTAR-SE COM GOOGLE",
   "Continue with Google": "Continuar com Google",

@@ -77,7 +77,7 @@ function getPublishableKey() {
 // GoTrue's public /auth/v1/settings. Cached briefly so every auth-health /
 // supabase-login call does not pay an extra round trip. Returns true / false, or
 // null if the status cannot be determined (settings endpoint unreachable).
-let _authProviderCache = { google: { value: null, expiresAt: 0 }, web3: { value: null, expiresAt: 0 } };
+let _authProviderCache = { google: { value: null, expiresAt: 0 } };
 // Strict single-provider helper retained for wallet-claim extraction and
 // sensitive re-authentication paths that require an unambiguous provider.
 function getSingleSupabaseAuthProvider(identity) {
@@ -296,68 +296,13 @@ async function detectAuthProviderEnabled(provider) {
   }
 }
 async function detectGoogleProviderEnabled() { return detectAuthProviderEnabled('google'); }
-// Supabase Auth's public GET /settings response intentionally omits Web3
-// providers. Probe the Web3 grant endpoint with an incomplete, non-signable
-// request instead: a provider-disabled response is authoritative; a request
-// validation/signature-format response means that chain's provider is enabled.
-// No wallet signature is supplied, so this probe cannot create or authenticate a user.
-async function probeWeb3ChainEnabled(authUrl, authKey, chain) {
-  try {
-    const res = await fetch(authUrl + '/auth/v1/token?grant_type=web3', {
-      method: 'POST',
-      headers: {
-        'apikey': authKey,
-        'Authorization': 'Bearer ' + authKey,
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({ chain }),
-      signal: AbortSignal.timeout(4000)
-    });
-    let data = {};
-    try { data = await res.json(); } catch (_) {}
-    // Supabase/Auth gateways may expose the same failure in different fields,
-    // and a generic "message" field must not mask the more specific "error".
-    // Inspect every known field and normalize an optional HTTP status prefix.
-    const messages = [data.msg, data.message, data.error_description, data.error]
-      .filter(value => typeof value === 'string')
-      .map(value => value.toLowerCase().replace(/^\d{3}:\s*/, ''));
-    const errorCodes = [data.code, data.error_code]
-      .filter(value => typeof value === 'string')
-      .map(value => value.toLowerCase());
-    if (messages.some(message => /web3 provider is disabled|provider is disabled/.test(message))) return false;
-    // CAPTCHA middleware can reject this unsigned probe before Web3 provider
-    // validation. Such a response says nothing about provider availability.
-    if (errorCodes.includes('captcha_failed') || messages.some(message => /captcha/.test(message))) return null;
-    // Only the exact known Web3 payload-validation response proves the provider
-    // is enabled. A generic 400/422 may come from unrelated middleware.
-    const web3ValidationError =
-      errorCodes.includes('validation_failed') && messages.some(message => /^message is too short$/.test(message));
-    if (res.ok || ((res.status === 400 || res.status === 422) && web3ValidationError)) return true;
-    return null;
-  } catch (_) {
-    return null;
-  }
-}
-async function detectWeb3ProviderEnabled() {
-  const now = Date.now();
-  const cached = _authProviderCache.web3;
-  if (cached.expiresAt > now) return cached.value;
-  const authUrl = String(process.env.SUPABASE_AUTH_URL || process.env.SUPABASE_URL || '').replace(/\/+$/, '');
-  const authKey = getPublishableKey();
-  if (!authUrl || !authKey) {
-    _authProviderCache.web3 = { value: false, expiresAt: now + 60 * 1000 };
-    return false;
-  }
-  const results = await Promise.all([
-    probeWeb3ChainEnabled(authUrl, authKey, 'ethereum'),
-    probeWeb3ChainEnabled(authUrl, authKey, 'solana')
-  ]);
-  const enabled = results.some(value => value === true)
-    ? true
-    : (results.every(value => value === false) ? false : null);
-  _authProviderCache.web3 = { value: enabled, expiresAt: now + (enabled === null ? 15 : 60) * 1000 };
-  return enabled;
+// The public Auth settings omit Web3. Leave availability unknown unless the
+// operator sets it explicitly, and let Supabase validate actual wallet sign-ins.
+function configuredWalletAvailability() {
+  const setting = String(process.env.SUPABASE_WEB3_ENABLED || '').trim().toLowerCase();
+  if (setting === 'true') return true;
+  if (setting === 'false') return false;
+  return null;
 }
 // ===== CORS（SPA 与后端跨域必需）=====
 // 带 credentials 时 Access-Control-Allow-Origin 不能用 *，必须反射具体 Origin。
@@ -1572,7 +1517,8 @@ async function handleRequest(event, context) {
     if (!validAuthUrl || !publishableKey) {
       return json({ ok: false, code: 'AUTH_CLIENT_CONFIG_UNAVAILABLE', msg: 'Authentication is not configured.' }, 503);
     }
-    const [googleEnabled, walletEnabled] = await Promise.all([detectGoogleProviderEnabled(), detectWeb3ProviderEnabled()]);
+    const googleEnabled = await detectGoogleProviderEnabled();
+    const walletEnabled = configuredWalletAvailability();
     return json({
       ok: true,
       supabase_url: authUrl,

@@ -442,6 +442,7 @@
   "Sign in with email": "メールアドレスでログイン",
   "Create account with email": "メールアドレスでアカウント作成",
   "Forgot password?": "パスワードをお忘れですか？",
+  "Could not sign in with that email and password. Check your details, use your original sign-in method, or choose Forgot password.": "そのメールアドレスとパスワードではログインできません。入力内容を確認するか、以前のログイン方法またはパスワードの再設定をお試しください。",
   "OR CONTINUE WITH GOOGLE": "またはGoogleで続行",
   "OR SIGN UP WITH GOOGLE": "またはGoogleで登録",
   "Continue with Google": "Googleで続行",

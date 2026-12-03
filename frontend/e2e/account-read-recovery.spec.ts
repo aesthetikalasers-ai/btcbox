@@ -2,6 +2,31 @@ import { expect, test } from '@playwright/test';
 
 const sourceModuleOrigin = 'http://127.0.0.1:4174';
 
+test('visible order history refreshes after an intermittent read failure', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('btcbox-language', 'en'));
+  await page.route('**/api/**', route => route.fulfill({ status: 503, json: { ok: false } }));
+  let status: 'open' | 'offline' | 'filled' = 'open';
+  await page.route('**/api/orders', route => {
+    if (status === 'offline') return route.fulfill({ status: 503, json: { ok: false } });
+    return route.fulfill({ json: { ok: true, orders: [{
+      order_id: 'refresh-test-order',
+      symbol: 'BTCUSDT', side: 'buy', status,
+    }], next_cursor: null, has_more: false } });
+  });
+  await page.goto(`${sourceModuleOrigin}/orders`);
+  const row = page.locator('tr').filter({ hasText: 'refresh-test-order' });
+  await expect(row.getByText('open', { exact: true })).toBeAttached();
+  status = 'offline';
+  const failedRead = page.waitForResponse(response => response.url().endsWith('/api/orders') && response.status() === 503);
+  await page.clock.fastForward(30_000);
+  await failedRead;
+  await expect(row.getByText('open', { exact: true })).toBeAttached();
+  status = 'filled';
+  await page.clock.fastForward(30_000);
+  await expect(row.getByText('filled', { exact: true })).toBeAttached();
+});
+
 test('an account read timeout becomes a recoverable service error, never an empty account', async ({ page }) => {
   test.setTimeout(15000);
   await page.clock.install();
@@ -22,7 +47,7 @@ test('an account read timeout becomes a recoverable service error, never an empt
   await page.clock.fastForward(15001);
   expect(await read).toEqual({ code: 'NETWORK_ERROR' });
   release?.();
-  await page.route('**/api/orders', route => route.fulfill({ json: { ok: true, orders: [] } }));
+  await page.route('**/api/orders', route => route.fulfill({ json: { ok: true, orders: [], has_more: false, next_cursor: null } }));
   expect(await page.evaluate(async () => {
     return (await import('/src/lib/api.ts')).getOrders();
   })).toEqual([]);

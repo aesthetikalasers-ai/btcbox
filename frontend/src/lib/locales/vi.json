@@ -444,6 +444,7 @@
   "Sign in with email": "Đăng nhập bằng email",
   "Create account with email": "Tạo tài khoản bằng email",
   "Forgot password?": "Quên mật khẩu?",
+  "Could not sign in with that email and password. Check your details, use your original sign-in method, or choose Forgot password.": "Không thể đăng nhập bằng email và mật khẩu này. Hãy kiểm tra thông tin, dùng phương thức đăng nhập ban đầu hoặc chọn Quên mật khẩu.",
   "OR CONTINUE WITH GOOGLE": "HOẶC TIẾP TỤC VỚI GOOGLE",
   "OR SIGN UP WITH GOOGLE": "HOẶC ĐĂNG KÝ VỚI GOOGLE",
   "Continue with Google": "Tiếp tục với Google",

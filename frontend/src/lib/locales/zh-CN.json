@@ -461,6 +461,7 @@
   "Sign in with email": "使用电子邮箱登录",
   "Create account with email": "使用电子邮箱创建账户",
   "Forgot password?": "忘记密码？",
+  "Could not sign in with that email and password. Check your details, use your original sign-in method, or choose Forgot password.": "无法使用此邮箱和密码登录。请核对输入、使用原来的登录方式，或选择“忘记密码？”。",
   "OR CONTINUE WITH GOOGLE": "或使用 GOOGLE 继续",
   "OR SIGN UP WITH GOOGLE": "或使用 GOOGLE 注册",
   "Continue with Google": "使用 Google 继续",
