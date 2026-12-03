@@ -1661,6 +1661,7 @@ export function WithdrawPage(){
  const [historyHasMore,setHistoryHasMore]=useState(false);
  const [historyLoading,setHistoryLoading]=useState(false);
  const [historyError,setHistoryError]=useState("");
+ const historyHeadingRef=useRef<HTMLHeadingElement>(null);
 
  useEffect(()=>{
   const controller=new AbortController();
@@ -1902,7 +1903,15 @@ export function WithdrawPage(){
   }catch{setHistoryError("Withdrawal history is temporarily unavailable.");}
   finally{setHistoryLoading(false);}
  };
- return <PageFrame title="Withdraw" tone="assets" backTo="/assets" className="funds-flow-page">
+ const historyAvailable=!loading&&(!needsSignIn||DEV_OPEN_ACCOUNT_PAGES)&&(!error||Boolean(account));
+ const visibleHistory=historyRecords.filter(item=>historyFilter==="all"||normalizeWithdrawalStatus(item.status)===historyFilter);
+ const goToHistory=()=>{
+  const heading=historyHeadingRef.current;
+  if(!heading)return;
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:"start",behavior:"instant"});
+ };
+ return <PageFrame title="Withdraw" tone="assets" backTo="/assets" className="funds-flow-page" stackActionOnMobile action={historyAvailable?<Button type="button" size="sm" variant="outline" className="min-h-11 gap-2 px-2 sm:px-3" aria-controls="withdrawal-history" onClick={goToHistory}><History aria-hidden="true" className="h-4 w-4 shrink-0"/>{t("Withdrawal history")}</Button>:undefined}>
   <div className="mx-auto w-full max-w-3xl space-y-5">
   {loading?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-5 text-sm text-brand-text-muted" role="status">{t("Loading wallet and saved addresses…")}</CardContent></Card>
   :needsSignIn&&!DEV_OPEN_ACCOUNT_PAGES?<Card className="border-brand-border bg-brand-surface"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="text-xs text-brand-text-muted">{t("Please sign in to view your account data")}</p><Button asChild size="sm" className="h-10"><Link to="/login">{t("Go to sign in")}</Link></Button></CardContent></Card>
@@ -1966,15 +1975,15 @@ export function WithdrawPage(){
    </CardContent></Card>
 ) : null}
 
-   <Card className="overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
+   <Card id="withdrawal-history" role="region" aria-labelledby="withdrawal-history-title" className="overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
     <CardHeader className="gap-3 border-b border-brand-border bg-brand-surface-2/60 sm:flex-row sm:items-center sm:justify-between">
-     <div className="min-w-0"><CardTitle>{t("Withdrawal history")}</CardTitle></div>
+     <div className="min-w-0"><CardTitle id="withdrawal-history-title" ref={historyHeadingRef} tabIndex={-1} className="scroll-mt-4">{t("Withdrawal history")}</CardTitle></div>
      <select aria-label={t("Withdrawal history")} value={historyFilter} onChange={event=>setHistoryFilter(event.target.value as typeof historyFilter)} className="min-h-10 w-full rounded-lg border border-brand-border bg-brand-surface px-3 text-sm text-brand-text sm:w-auto">
       <option value="all">{t("All")}</option><option value="pending">{t("Pending")}</option><option value="review">{t("Under review")}</option><option value="processing">{t("Processing")}</option><option value="approved">{t("Approved")}</option><option value="rejected">{t("Rejected")}</option><option value="completed">{t("Completed")}</option><option value="failed">{t("Failed")}</option>
      </select>
     </CardHeader>
     <CardContent className="space-y-3 p-3 sm:p-4">
-     {historyRecords.length ? historyRecords.filter(item=>historyFilter==="all"||normalizeWithdrawalStatus(item.status)===historyFilter).map((item:WithdrawalRecord)=>{
+     {visibleHistory.map((item:WithdrawalRecord)=>{
       const normalized=normalizeWithdrawalStatus(item.status),net=withdrawalNetAmount(item.amount,item.fee??"0"),destination=item.address||"—";
       return <article key={item.id} className="min-w-0 rounded-lg border border-brand-border bg-brand-surface-2/35 p-3 sm:p-4">
        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
@@ -1996,8 +2005,8 @@ export function WithdrawPage(){
         </div>
        </details>
       </article>;
-     }) : <p className="rounded-xl border border-dashed border-brand-border p-5 text-sm text-brand-text-muted">{t("No withdrawal history yet.")}</p>}
-     {historyRecords.length>0 && !historyRecords.some(item=>historyFilter==="all"||normalizeWithdrawalStatus(item.status)===historyFilter)?<p className="rounded-lg border border-dashed border-brand-border p-5 text-center text-sm text-brand-text-muted">{t("No withdrawal history yet.")}</p>:null}
+     })}
+     {!historyLoading&&!historyError&&!historyHasMore&&visibleHistory.length===0?<p className="rounded-xl border border-dashed border-brand-border p-5 text-sm text-brand-text-muted">{t("No withdrawal history yet.")}</p>:null}
       {historyError?<p role="alert" className="text-sm text-brand-danger">{t(historyError)}</p>:null}
       {historyHasMore?<Button type="button" variant="outline" className="w-full" disabled={historyLoading} onClick={()=>void loadMoreHistory()}>{historyLoading?t("Loading…"):t("Load more")}</Button>:null}
     </CardContent>
