@@ -28,6 +28,7 @@ async function mockAdmin(page: Page, origin: string, permissions?: string[]) {
       "/api/supabase-login": { ok: true },
       "/api/admin/session": { ok: true, user_id: account.uid, status: "active", is_super_admin: !permissions, permissions: permissions || [] },
       "/api/admin/stats": { ok: true, total_users: 72, pending_withdrawals: 1, pending_admin_review_withdrawals: 1, pending_kyc: 3 },
+      "/api/admin/kyc": { ok: true, kycs: [] },
       "/api/admin/withdrawals": {
         ok: true,
         withdrawals: [{
@@ -142,4 +143,16 @@ test("limited administrators see only assigned sections and can disclose roles @
   await nav.getByRole("button", { name: "提现", exact: true }).click();
   await expect(page.getByRole("button", { name: "批准" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "拒绝", exact: true })).toBeDisabled();
+});
+
+test("admin pending KYC overview shortcut opens and focuses the same read-only queue @routing", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  await mockAdmin(page, origin, ["dashboard.read", "kyc.read"]);
+  await page.goto("/admin");
+  const card = page.getByText("待审核身份认证", { exact: true }).locator("..");
+  const fetched = page.waitForResponse(r => r.url() === origin + "/api/admin/kyc" && r.request().method() === "GET");
+  await card.getByRole("button").press("Enter");
+  expect((await fetched).ok()).toBe(true);
+  await expect(page.locator("#admin-section-heading")).toBeFocused();
+  await expect(page.getByText("暂无待审核 KYC 申请。")).toBeVisible();
 });
