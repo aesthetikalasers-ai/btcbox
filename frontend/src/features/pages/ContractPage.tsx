@@ -24,6 +24,7 @@ import {
   type OrderBookSnapshot,
   type PerpMarket,
   type PerpOrder,
+  type PerpOrderInput,
   type PerpPosition,
 } from "../../lib/api";
 import { useAuthDialog } from "../../lib/auth-dialog";
@@ -44,6 +45,25 @@ import { TradeProductNav } from "../trade/TradeProductNav";
 type Tab = "positions" | "open" | "history" | "trades" | "funding";
 
 const EM_DASH = "—";
+
+const PENDING_PERP_ORDER = "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.";
+const INVALID_PERP_ORDER = "We couldn't verify your pending order. Check order history before placing another order.";
+
+function readPendingPerpOrder(key: string, symbol: string): PerpOrderInput | null {
+  const raw = window.sessionStorage.getItem(key);
+  if (raw === null) return null;
+  const value = JSON.parse(raw) as Partial<PerpOrderInput> | null;
+  const decimal = (amount: unknown) => typeof amount === "string" && /^\d+(?:\.\d+)?$/.test(amount) && Number(amount) > 0 && Number.isFinite(Number(amount));
+  if (!value || value.symbol !== symbol || (value.type !== "limit" && value.type !== "market") ||
+      (value.side !== "buy" && value.side !== "sell") || !decimal(value.quantity) ||
+      (value.type === "limit" ? !decimal(value.price) : value.price !== undefined) ||
+      typeof value.leverage !== "number" || !Number.isInteger(value.leverage) || value.leverage < 1 ||
+      typeof value.reduceOnly !== "boolean" || typeof value.closePosition !== "boolean" ||
+      typeof value.clientOrderId !== "string" || !/^[A-Za-z0-9_-]{16,100}$/.test(value.clientOrderId)) {
+    throw new Error("Invalid saved perpetual request");
+  }
+  return value as PerpOrderInput;
+}
 
 /**
  * Decimal-safe arithmetic helpers. JavaScript binary floating point makes
@@ -146,6 +166,8 @@ export function ContractPage() {
   const [closePosition, setClosePosition] = useState(false);
   const [leveragePills, setLeveragePills] = useState<number>(10);
   const [busy, setBusy] = useState(false);
+  const orderLock = useRef(false);
+  const [savedOrder, setSavedOrder] = useState<{ key: string; intent: PerpOrderInput | null; invalid?: boolean } | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionRefresh, setActionRefresh] = useState(0);
   const actionLock = useRef(false);
@@ -483,9 +505,88 @@ export function ContractPage() {
     handleMarginChange(String(margin));
   };
 
+  const orderStorageKey = status === "authenticated" && accountUid && selectedMarket
+    ? `btcbox.perp.order.v1.${encodeURIComponent(accountUid)}.${selectedMarket.symbol}` : "";
+  const currentSavedOrder = orderStorageKey && savedOrder?.key === orderStorageKey ? savedOrder : null;
+
+  useEffect(() => {
+    if (!orderStorageKey || !selectedMarket?.symbol) return;
+    setSubmitError("");
+    setSubmitOk("");
+    setSubmitFailure(null);
+    try {
+      setSavedOrder({ key: orderStorageKey, intent: readPendingPerpOrder(orderStorageKey, selectedMarket.symbol) });
+    } catch {
+      setSavedOrder({ key: orderStorageKey, intent: null, invalid: true });
+    }
+  }, [orderStorageKey, selectedMarket?.symbol]);
+
+  async function sendPerpOrder(intent: PerpOrderInput, key: string, retry: boolean) {
+    if (status !== "authenticated" || actionLock.current || orderLock.current || marketsFallback) return;
+    orderLock.current = true;
+    setBusy(true);
+    setSubmitError("");
+    setSubmitOk("");
+    setSubmitFailure(null);
+    try {
+      if (!retry) {
+        try {
+          window.sessionStorage.setItem(key, JSON.stringify(intent));
+        } catch {
+          setSubmitError(t("This browser cannot safely save the order request. No order was sent."));
+          return;
+        }
+      }
+      setSavedOrder({ key, intent });
+      let result: Awaited<ReturnType<typeof submitPerpOrder>>;
+      try {
+        result = await submitPerpOrder(intent);
+        if (!result.order_id.trim()) throw new Error("Missing order identifier");
+      } catch (reason: unknown) {
+        const rejected = reason instanceof ApiError &&
+          (reason.status === 400 || reason.status === 401 || reason.status === 403 || reason.code === "PERPETUAL_ENGINE_UNAVAILABLE");
+        if (!retry && rejected) {
+          clearSavedOrder(key);
+          setSubmitError(t("The order was rejected. Check the price, quantity, margin and position mode, then submit again."));
+          setSubmitFailure({ reference: intent.clientOrderId });
+        }
+        // Unknown outcomes and refused retries retain the original complete
+        // request. The panel shows the wait state and provides explicit retry.
+        return;
+      }
+      clearSavedOrder(key);
+      setSubmitOk(`${t("Order submitted")} — ${result.order_id.slice(0, 12)}`);
+      setQuantity("");
+      setMarginInput("");
+      setMobilePercent(0);
+      setReload((n) => n + 1);
+    } finally {
+      orderLock.current = false;
+      setBusy(false);
+    }
+  }
+
+  function clearSavedOrder(key: string) {
+    try {
+      window.sessionStorage.removeItem(key);
+      setSavedOrder((current) => current?.key === key ? { key, intent: null } : current);
+    } catch {
+      // A saved key that could not be removed remains safe to replay.
+    }
+  }
+
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (status !== "authenticated" || !selectedMarket || busy || actionLock.current) return;
+    if (status !== "authenticated" || !selectedMarket || !orderStorageKey || orderLock.current || actionLock.current) return;
+    try {
+      // Re-read before sending; a restored unresolved order must never be
+      // replaced just because React has not finished rendering its panel.
+      const prior = readPendingPerpOrder(orderStorageKey, selectedMarket.symbol);
+      if (prior) { setSavedOrder({ key: orderStorageKey, intent: prior }); return; }
+    } catch {
+      setSavedOrder({ key: orderStorageKey, intent: null, invalid: true });
+      return;
+    }
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const clickedSide = submitter instanceof HTMLButtonElement ? submitter.value : "";
     const requestedSide = clickedSide === "buy" || clickedSide === "sell" ? clickedSide : side;
@@ -507,46 +608,22 @@ export function ContractPage() {
       setSubmitError(t("Order notional is below the market minimum."));
       return;
     }
-    setBusy(true);
-    setSubmitFailure(null);
-    const clientOrderId = window.crypto.randomUUID();
-    try {
-      // The exchange is the only source of truth for positions. A local
-      // "paper" position is never created here: if the request fails the user
-      // sees an error, not a position that does not exist server-side.
-      const result = await submitPerpOrder({
-        symbol: selectedMarket.symbol,
-        type: orderType,
-        side: requestedSide,
-        price: orderType === "limit" ? price.trim() : undefined,
-        quantity: quantity.trim(),
-        leverage: effectiveLeverage,
-        reduceOnly,
-        closePosition,
-        clientOrderId,
-      });
-      setSubmitOk(`${t("Order submitted")} — ${result.order_id.slice(0, 12)}`);
-      setQuantity("");
-      setReload((n) => n + 1);
-    } catch (reason: unknown) {
-      // Two different situations used to share one sentence: a rejection the
-      // customer can correct, and a transport failure whose result is unknown.
-      // Both now read as plain language. The idempotency key stays available
-      // under "Technical details" instead of dominating the message.
-      const status = reason instanceof ApiError ? reason.status : 0;
-      if (status >= 400 && status < 500 && status !== 409) {
-        setSubmitError(t("The order was rejected. Check the price, quantity, margin and position mode, then submit again."));
-      } else {
-        setSubmitError(t("We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order."));
-      }
-      setSubmitFailure({ reference: clientOrderId });
-    } finally {
-      setBusy(false);
-    }
+    const intent: PerpOrderInput = {
+      symbol: selectedMarket.symbol,
+      type: orderType,
+      side: requestedSide,
+      price: orderType === "limit" ? price.trim() : undefined,
+      quantity: quantity.trim(),
+      leverage: effectiveLeverage,
+      reduceOnly,
+      closePosition,
+      clientOrderId: window.crypto.randomUUID(),
+    };
+    await sendPerpOrder(intent, orderStorageKey, false);
   }
 
   async function runPositionAction(action: { kind: "cancel"; orderId: string } | { kind: "close"; position: PerpPosition }) {
-    if (status !== "authenticated" || !accountUid || busy || actionLock.current) return;
+    if (status !== "authenticated" || !accountUid || orderLock.current || actionLock.current) return;
     actionLock.current = true;
     setActionBusy(true);
     setActionFeedback(null);
@@ -641,6 +718,25 @@ export function ContractPage() {
     </div>
   );
 
+
+  const pendingOrderEntry = currentSavedOrder?.invalid ? (
+    <p role="alert" className="rounded-md border border-brand-danger/30 p-3 text-xs text-brand-danger">{t(INVALID_PERP_ORDER)}</p>
+  ) : currentSavedOrder?.intent ? (
+    <div className="space-y-2 rounded-lg border border-brand-border bg-brand-surface p-3" data-testid="perp-pending-order">
+      <p role={busy ? "status" : "alert"} className="text-xs text-brand-text-secondary">{busy ? t("Submitting…") : t(PENDING_PERP_ORDER)}</p>
+      <p className="break-words text-xs font-semibold text-brand-text">{currentSavedOrder.intent.symbol} · {currentSavedOrder.intent.side === "buy" ? t("Buy") : t("Sell")} · {currentSavedOrder.intent.quantity}{currentSavedOrder.intent.price ? " @ " + currentSavedOrder.intent.price : ""}</p>
+      <p className="text-xs text-brand-text-secondary">{currentSavedOrder.intent.type === "limit" ? t("Limit") : t("Market")} · {currentSavedOrder.intent.leverage}×
+        {currentSavedOrder.intent.closePosition ? " · " + t("Close position") : currentSavedOrder.intent.reduceOnly ? " · " + t("Reduce only") : ""}
+      </p>
+      <Button type="button" className="min-h-11 w-full whitespace-normal" disabled={busy || actionBusy || marketsFallback} onClick={() => {
+        if (currentSavedOrder.intent) void sendPerpOrder(currentSavedOrder.intent, currentSavedOrder.key, true);
+      }}>{t("Retry same order")}</Button>
+      <details className="text-xs text-brand-text-muted">
+        <summary className="cursor-pointer">{t("Technical details")}</summary>
+        <p className="break-all">{t("Request reference")}: {currentSavedOrder.intent.clientOrderId}</p>
+      </details>
+    </div>
+  ) : null;
 
   const actionFeedbackView = (actionBusy || actionFeedback) ? (
     <p role={actionFeedback?.kind ?? "status"} className={cn("my-2 rounded-md border border-brand-border px-3 py-2 text-xs", actionFeedback?.kind === "alert" ? "text-brand-danger" : "text-brand-text-secondary")}>
@@ -935,7 +1031,7 @@ export function ContractPage() {
 
           <Button
             type="submit"
-            disabled={busy || actionBusy || marketsFallback || !selectedMarket || (orderType === "limit" && !price) || !quantity}
+            disabled={busy || actionBusy || !currentSavedOrder || marketsFallback || !selectedMarket || (orderType === "limit" && !price) || !quantity}
             loading={busy}
             className={cn("min-h-9 w-full text-[11px] font-bold", side === "buy" ? "bg-brand-accent text-[#05201A] hover:bg-brand-accent/90" : "bg-brand-danger text-white hover:bg-brand-danger/90")}
           >
@@ -1102,12 +1198,12 @@ export function ContractPage() {
           标签用「買い/売り」+ 方向图标而不是「ロング（買い）」：93px 宽的半栏放不下
           带括号的长标签，会被截断成「ロング…」。 */}
       <div className="grid grid-cols-2 gap-1">
-        <button type="submit" name="side" value="buy" disabled={busy || actionBusy || marketsFallback}
+        <button type="submit" name="side" value="buy" disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
           className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-success text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
           <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Buy") : t("Close short")}</span>
           <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         </button>
-        <button type="submit" name="side" value="sell" disabled={busy || actionBusy || marketsFallback}
+        <button type="submit" name="side" value="sell" disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
           className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-danger text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
           <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Sell") : t("Close long")}</span>
           <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1220,7 +1316,7 @@ export function ContractPage() {
                 <button
                 type="button"
                 onClick={() => setSymbolPickerOpen(true)}
-                disabled={markets.length === 0}
+                disabled={busy || markets.length === 0}
                 aria-haspopup="dialog"
                 aria-expanded={symbolPickerOpen}
                 className="flex min-w-0 items-center gap-1 rounded text-base font-semibold leading-none text-brand-text transition-colors hover:text-brand-text-secondary xl:text-lg"
@@ -1271,7 +1367,7 @@ export function ContractPage() {
               {/* 左右双栏：左下单 + 右紧凑盘口（底边严格齐平），顶部加呼吸间距 */}
               <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2 border-t border-brand-border/40 px-4 pt-2">
                 {/* 左：移动端紧凑下单表单 */}
-                <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : mobileOrderEntry}</div>
+                <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : pendingOrderEntry ?? mobileOrderEntry}</div>
 
                 {/* 右：Binance 紧凑盘口（顶部对齐；底部预留 36px 折叠条 + 32px 呼吸间距，
                     精度/视图控件在首屏即可点击，不被常驻 K 线折叠条盖住；右侧保留 12px 呼吸边距） */}
@@ -1406,7 +1502,7 @@ export function ContractPage() {
                 <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={liveDepth.state} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} hideHeading onPriceSelect={(selectedPrice, selectedSide) => { setOrderType("limit"); if (selectedSide) setSide(selectedSide); setPrice(String(selectedPrice)); }} /></div>
               </section>
               <section aria-label={t("Place order")} className="min-w-[350px] overflow-hidden rounded-xl border border-brand-border bg-brand-surface">
-                <div className="max-h-[500px] overflow-y-auto overscroll-contain">{signedOut ? guestOrderEntry : orderEntryCard}</div>
+                <div className="max-h-[500px] overflow-y-auto overscroll-contain">{signedOut ? guestOrderEntry : pendingOrderEntry ?? orderEntryCard}</div>
               </section>
               {!signedOut ? <div className="col-span-full min-w-0">{actionFeedbackView}{historyCard}</div> : null}
               {!signedOut ? <div className="col-span-full min-w-0">{positionRiskCard}</div> : null}
@@ -1429,7 +1525,7 @@ export function ContractPage() {
           changePct: null,
           quoteVolume: null,
         }))}
-        onSelect={(sym) => setSymbol(sym)}
+        onSelect={(sym) => { if (!orderLock.current) setSymbol(sym); }}
       />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
