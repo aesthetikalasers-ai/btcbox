@@ -342,7 +342,7 @@ test("administrator route requires a verified administrator identity", async ({ 
 
   await page.goto("/admin");
 
-  await expect(page).toHaveURL("http://127.0.0.1:4173/admin");
+  await expect(page).toHaveURL("/admin");
   await expect(page.getByRole("heading", { name: "欢迎回来", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "钱包" })).toBeVisible();
   await page.getByRole("button", { name: "钱包" }).click();
@@ -793,6 +793,13 @@ test("OAuth callback failure returns a registration attempt to the registration 
   await expect(page).toHaveURL(/\/auth\/react-callback\?/, { timeout: 7500 });
 });
 
+async function openAdminSection(page: import("@playwright/test").Page, label: string) {
+  await expect(page.getByRole("heading", { name: "管理控制台", exact: true })).toBeVisible();
+  const toggle = page.getByRole("button", { name: "管理功能" });
+  if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await page.getByRole("navigation", { name: "管理功能" }).getByRole("button", { name: label, exact: true }).click();
+}
+
 async function installAdminE2EIdentity(page: import("@playwright/test").Page) {
   // Supabase JS persists a session under sb-<project-ref>-auth-token.
   // Seed only a synthetic E2E identity; all API traffic is intercepted below.
@@ -866,7 +873,7 @@ test("Admin withdrawal refresh failure stays a read-only error and cannot imply 
 
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "提现队列" })).toBeVisible();
-  await expect(page.getByText("E2E-WITHDRAWAL-001")).toBeVisible();
+  await expect(page.getByText("E2E-WITHDRAWAL-001").filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "标记已付款" })).toBeDisabled();
 
   failNextQueueRead = true;
@@ -915,7 +922,7 @@ test("Admin KYC approval remains disabled without an uploaded document and secur
   });
 
   await page.goto("/admin");
-  await page.getByRole("button", { name: "身份认证", exact: true }).click();
+  await openAdminSection(page, "身份认证");
   await expect(page.getByRole("heading", { name: "身份审核" })).toBeVisible();
   await expect(page.getByText("QA KYC User")).toBeVisible();
   await expect(page.getByRole("button", { name: "批准" })).toHaveCount(2);
@@ -1039,12 +1046,12 @@ test("Admin ignores an older audit page response after leaving and reopening the
   }));
 
   await page.goto("/admin");
-  await page.getByRole("button", { name: "审计日志", exact: true }).click();
+  await openAdminSection(page, "审计日志");
   await expect(page.getByText("Initial audit page")).toBeVisible();
   await page.getByRole("button", { name: "加载更早记录" }).click();
   await expect.poll(() => releaseOlder !== null).toBe(true);
-  await page.getByRole("button", { name: "身份认证", exact: true }).click();
-  await page.getByRole("button", { name: "审计日志", exact: true }).click();
+  await openAdminSection(page, "身份认证");
+  await openAdminSection(page, "审计日志");
   await expect(page.getByText("Reopened audit page")).toBeVisible();
   releaseOlder?.();
   await expect(page.getByText("Stale older page response")).toHaveCount(0);
@@ -1081,7 +1088,7 @@ test("Admin legacy audit snapshot does not offer an unsupported cursor", async (
   }));
 
   await page.goto("/admin");
-  await page.getByRole("button", { name: "审计日志", exact: true }).click();
+  await openAdminSection(page, "审计日志");
   await expect(page.getByText("Legacy audit fixture")).toBeVisible();
   await expect(page.getByText("旧快照不支持分页，历史保留范围有限。")).toBeVisible();
   await expect(page.getByRole("button", { name: "加载更早记录" })).toHaveCount(0);
@@ -1127,7 +1134,7 @@ test("Admin audit log loads older canonical pages without mixing sources", async
   }));
 
   await page.goto("/admin");
-  await page.getByRole("button", { name: "审计日志", exact: true }).click();
+  await openAdminSection(page, "审计日志");
   await expect(page.getByText("Newer audit fixture")).toBeVisible();
   await expect(page.getByRole("cell", { name: "E2E-AUDIT-NEWER" })).toBeVisible();
   await expect(page.getByText("PostgreSQL 完整记录")).toBeVisible();
@@ -1183,7 +1190,7 @@ test("Admin audit reload failure clears stale records and resets source confiden
   }));
 
   await page.goto("/admin");
-  await page.getByRole("button", { name: "审计日志", exact: true }).click();
+  await openAdminSection(page, "审计日志");
   await expect(page.getByRole("heading", { name: "资金审计日志" })).toBeVisible();
   await expect(page.getByText("E2E audit fixture")).toBeVisible();
   await expect(page.getByText("PostgreSQL 完整记录")).toBeVisible();
@@ -1194,9 +1201,9 @@ test("Admin audit reload failure clears stale records and resets source confiden
   await expect(page.getByRole("cell", { name: "e2e-user-001" })).toBeVisible();
   failNextAuditRead = true;
 
-  await page.getByRole("button", { name: "身份认证", exact: true }).click();
+  await openAdminSection(page, "身份认证");
   await expect(page.getByRole("heading", { name: "身份审核" })).toBeVisible();
-  await page.getByRole("button", { name: "审计日志", exact: true }).click();
+  await openAdminSection(page, "审计日志");
 
   await expect(page.getByRole("alert")).toContainText("Audit log is temporarily unavailable.");
   await expect(page.getByText("E2E audit fixture")).toHaveCount(0);
@@ -1236,12 +1243,12 @@ test("Admin queue reload failure never leaves stale withdrawal actions visible",
 
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "提现队列" })).toBeVisible();
-  await expect(page.getByText("E2E-STALE-WITHDRAWAL")).toBeVisible();
+  await expect(page.getByText("E2E-STALE-WITHDRAWAL").filter({ visible: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "身份认证", exact: true }).click();
+  await openAdminSection(page, "身份认证");
   await expect(page.getByRole("heading", { name: "身份审核" })).toBeVisible();
   failNextQueueRead = true;
-  await page.getByRole("button", { name: "提现", exact: true }).click();
+  await openAdminSection(page, "提现");
 
   await expect(page.getByRole("alert")).toContainText("无法刷新提现审核队列。");
   await expect(page.getByText("E2E-STALE-WITHDRAWAL")).toHaveCount(0);
@@ -1368,13 +1375,14 @@ test("Admin user-detail failure clears the previously selected user's financial 
   });
 
   await page.goto("/admin");
-  await page.getByRole("button", { name: "用户与人工入账", exact: true }).click();
+  await openAdminSection(page, "用戶管理中心");
   await page.getByRole("button", { name: "查看", exact: true }).first().click();
   await expect(page.getByRole("cell", { name: "first@example.invalid" })).toBeVisible();
   await expect(page.getByText("E2E-DEPOSIT-001")).toBeVisible();
   await expect(page.getByText("E2E-TX-FIRST")).toBeVisible();
   await expect(page.getByText("账户快照包含最近 20 笔充值，完整资金事件请查看审计日志。")).toBeVisible();
   await expect(page.getByRole("cell", { name: "e2e-user-001" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 
   await page.getByRole("button", { name: "查看", exact: true }).nth(1).click();
   await expect(page.getByRole("alert")).toContainText("无法加载用户账户。");
@@ -1428,7 +1436,7 @@ test("Admin rapid user selection ignores an older detail response", async ({ pag
   });
 
   await page.goto("/admin");
-  await page.getByRole("button", { name: "用户与人工入账", exact: true }).click();
+  await openAdminSection(page, "用戶管理中心");
   await page.getByRole("button", { name: "查看", exact: true }).first().click();
   await expect.poll(() => detailReads).toBe(1);
   await page.getByRole("button", { name: "查看", exact: true }).nth(1).click();
@@ -1498,13 +1506,13 @@ test("Admin ignores a withdrawal queue response from a tab opened earlier", asyn
 
   await page.goto("/admin");
   await expect.poll(() => releaseOlder !== null).toBe(true);
-  await page.getByRole("button", { name: "身份认证", exact: true }).click();
+  await openAdminSection(page, "身份认证");
   await expect(page.getByRole("heading", { name: "身份审核" })).toBeVisible();
-  await page.getByRole("button", { name: "提现", exact: true }).click();
-  await expect(page.getByText("E2E-WITHDRAWAL-CURRENT")).toBeVisible();
+  await openAdminSection(page, "提现");
+  await expect(page.getByText("E2E-WITHDRAWAL-CURRENT").filter({ visible: true })).toBeVisible();
   releaseOlder?.();
   await expect(page.getByText("E2E-WITHDRAWAL-STALE")).toHaveCount(0);
-  await expect(page.getByText("E2E-WITHDRAWAL-CURRENT")).toBeVisible();
+  await expect(page.getByText("E2E-WITHDRAWAL-CURRENT").filter({ visible: true })).toBeVisible();
   expect(withdrawalReads).toBeGreaterThanOrEqual(2);
 });
 
@@ -1658,23 +1666,28 @@ test("login screen switches to native Japanese copy without changing authenticat
   await expect(page.getByRole("heading", { name: "お帰りなさい", exact: true })).toBeVisible();
 });
 
-test('Admin mobile navigation keeps complete labels and can scroll to the last entry', async ({page}) => {
+test("Admin mobile disclosure preserves full labels and reaches the last section @routing", async ({ page }) => {
   await installAdminE2EIdentity(page);
-  await page.route('**/api/admin/session',route=>route.fulfill({json:{ok:true,user_id:'e2e-admin-001',status:'active',is_super_admin:true,permissions:[]}}));
-  await page.route('**/api/admin/stats',route=>route.fulfill({json:{ok:true,total_users:0,pending_withdrawals:0,pending_kyc:0}}));
-  for (const width of [320,390,768]) {
-    await page.setViewportSize({width,height:844});
-    await page.goto('/admin');
-    const nav=page.getByRole('navigation',{name:'管理功能'});
-    await expect(nav).toBeVisible();
-    expect(await nav.evaluate(e=>e.scrollWidth>e.clientWidth)).toBe(true);
-    const first=nav.getByRole('button',{name:'用户与人工入账',exact:true});
-    expect(await first.evaluate(e=>({whiteSpace:getComputedStyle(e).whiteSpace,shrink:getComputedStyle(e).flexShrink}))).toEqual({whiteSpace:'nowrap',shrink:'0'});
-    const last=nav.getByRole('button',{name:'管理员',exact:true});
+  await page.route("**/api/admin/session", route => route.fulfill({ json: { ok: true, user_id: "e2e-admin-001", status: "active", is_super_admin: true, permissions: [] } }));
+  await page.route("**/api/admin/stats", route => route.fulfill({ json: { ok: true, total_users: 0, pending_withdrawals: 0, pending_kyc: 0 } }));
+  await page.route("**/api/admin/admins", route => route.fulfill({ json: { ok: true, admins: [] } }));
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/admin");
+    const toggle = page.getByRole("button", { name: "管理功能" });
+    const nav = page.getByRole("navigation", { name: "管理功能" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(nav).toBeHidden();
+    await toggle.click();
+    await expect(nav.getByRole("button", { name: "用戶管理中心", exact: true })).toBeVisible();
+    const last = nav.getByRole("button", { name: "管理员", exact: true });
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
-    expect(await nav.evaluate(e=>e.scrollLeft)).toBeGreaterThan(0);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await nav.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(await nav.evaluate(element => element.clientWidth));
+    await last.click();
+    await expect(page.getByRole("heading", { name: "管理员", level: 2, exact: true })).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
 
