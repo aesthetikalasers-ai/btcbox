@@ -42,6 +42,7 @@ import { ChartDrawer } from "../trade/ChartDrawer";
 import { KlinePanel } from "../trade/KlinePanel";
 import { BottomOrderPanel, BottomPanelEmpty } from "../trade/BottomOrderPanel";
 import { cn } from "../../lib/utils";
+import { MobileLeveragePicker } from "../trade/MobileLeveragePicker";
 import { MarketPickerDialog } from "../trade/MarketPickerDialog";
 import { TradeProductNav } from "../trade/TradeProductNav";
 
@@ -208,6 +209,7 @@ export function ContractPage() {
   const [depthStep, setDepthStep] = useState<DepthPrecision | null>(null);
   const [depthView, setDepthView] = useState<BookView>("both");
   const [mobileSideTab, setMobileSideTab] = useState<"open" | "close">("open");
+  const [mobileLeverage, setMobileLeverage] = useState(1);
   const [mobileQuantity, setMobileQuantity] = useState("");
   const [mobilePercent, setMobilePercent] = useState(0);
   const [marginInput, setMarginInput] = useState("");
@@ -224,6 +226,11 @@ export function ContractPage() {
   const selectedMarket = useMemo(() => markets.find((m) => m.symbol === symbol) ?? markets[0], [markets, symbol]);
   const maxLeverage = selectedMarket?.max_leverage ?? 1;
   const effectiveLeverage = Math.min(leveragePills, maxLeverage);
+  const mobileMaxLeverage = Number.isInteger(maxLeverage) && maxLeverage >= 1 ? maxLeverage : 1;
+  const effectiveMobileLeverage = Math.min(mobileLeverage, mobileMaxLeverage);
+  useEffect(() => {
+    if (selectedMarket) setMobileLeverage((current) => Math.min(current, mobileMaxLeverage));
+  }, [selectedMarket, mobileMaxLeverage]);
   const markPrice = selectedMarket?.mark_price ?? null;
   const indexPrice = selectedMarket?.index_price ?? null;
   const validMarkPrice = markPrice !== null && Number(markPrice) > 0 ? Number(markPrice) : null;
@@ -259,11 +266,11 @@ export function ContractPage() {
   const mobileMark = !markPrice || selectedMarket?.mark_price_status === "stale"
     || selectedMarket?.mark_price_status === "unavailable" || selectedMarket?.mark_price_status === "bootstrap"
     ? null : nonNegativeDecimal(markPrice);
-  const mobileReserveFactor = marketReserveFactor(effectiveLeverage, nonNegativeDecimal(selectedMarket?.taker_fee_rate));
+  const mobileReserveFactor = marketReserveFactor(effectiveMobileLeverage, nonNegativeDecimal(selectedMarket?.taker_fee_rate));
   const mobileQuoteReady = Boolean(mobileMark && Number(mobileMark) > 0 && mobileLotStep &&
     Number(mobileLotStep) > 0 && mobileReserveFactor && (selectedMarket?.status === "trading" || selectedMarket?.status === "open_only"));
   const mobileMarketQuantity = mobileMarketOpen && mobileQuoteReady && mobileMark && mobileLotStep
-    ? marketQuantityFromMargin(marginInput, effectiveLeverage, mobileMark, mobileLotStep) : "";
+    ? marketQuantityFromMargin(marginInput, effectiveMobileLeverage, mobileMark, mobileLotStep) : "";
 
   useEffect(() => {
     setMarginInput("");
@@ -495,8 +502,8 @@ export function ContractPage() {
     return roundTo(div(mul(px, qty), effectiveLeverage), 2);
   }, [quantity, price, orderType, markPrice, effectiveLeverage]);
 
-  const mobileLimitMargin = Number(mobileQuantity) > 0 && Number(price) > 0 && effectiveLeverage > 0
-    ? roundTo(div(mul(Number(price), Number(mobileQuantity)), effectiveLeverage), 2) : null;
+  const mobileLimitMargin = Number(mobileQuantity) > 0 && Number(price) > 0 && effectiveMobileLeverage > 0
+    ? roundTo(div(mul(Number(price), Number(mobileQuantity)), effectiveMobileLeverage), 2) : null;
 
   // Maximum openable contract quantity at the current leverage: available USDT ×
   // leverage / entry price. Pure display for the mobile "openable" row — the
@@ -504,9 +511,9 @@ export function ContractPage() {
   const openableQty = useMemo(() => {
     if (availableUsdt === null || Number(availableUsdt) <= 0) return null;
     const px = Number(markPrice ?? NaN);
-    if (!Number.isFinite(px) || px <= 0 || effectiveLeverage < 1) return null;
-    return roundTo(div(mul(Number(availableUsdt), effectiveLeverage), px), 6);
-  }, [availableUsdt, markPrice, effectiveLeverage]);
+    if (!Number.isFinite(px) || px <= 0 || effectiveMobileLeverage < 1) return null;
+    return roundTo(div(mul(Number(availableUsdt), effectiveMobileLeverage), px), 6);
+  }, [availableUsdt, markPrice, effectiveMobileLeverage]);
 
   const applyMarketAllocation = (pct: number) => {
     if (availableUsdt === null || !mobileReserveFactor) return;
@@ -524,7 +531,7 @@ export function ContractPage() {
     if (availableUsdt === null || !mobileMark || Number(availableUsdt) <= 0) return;
     setMobilePercent(pct);
     const margin = roundTo(mul(Number(availableUsdt), pct / 100), 2);
-    const qty = div(mul(margin, effectiveLeverage), Number(mobileMark));
+    const qty = div(mul(margin, effectiveMobileLeverage), Number(mobileMark));
     setMobileQuantity(qty > 0 ? qty.toFixed(decimalsFromTick(mobileLotStep)) : "");
   };
 
@@ -668,7 +675,7 @@ export function ContractPage() {
         setSubmitError(t("Your available balance could not be verified. No order was sent."));
         return;
       }
-      const scaledBalance = multiplyDecimalStrings(availableUsdt, String(effectiveLeverage));
+      const scaledBalance = multiplyDecimalStrings(availableUsdt, String(effectiveMobileLeverage));
       const scaledReserve = multiplyDecimalStrings(notional, mobileReserveFactor);
       const affordable = scaledReserve && scaledBalance ? compareDecimalStrings(scaledReserve, scaledBalance) : undefined;
       if (affordable !== 0 && affordable !== -1) {
@@ -682,7 +689,7 @@ export function ContractPage() {
       side: requestedSide,
       price: orderType === "limit" ? price.trim() : undefined,
       quantity: orderQuantity,
-      leverage: effectiveLeverage,
+      leverage: mobile ? effectiveMobileLeverage : effectiveLeverage,
       reduceOnly: reducing,
       closePosition: closeAll,
       clientOrderId: window.crypto.randomUUID(),
@@ -1094,10 +1101,6 @@ export function ContractPage() {
     </Card>
   );
 
-  // Mobile-only compact order entry (Binance futures style). Kept separate from
-  // `orderEntryCard` so the desktop layout stays untouched.
-  // Leverage pills that this market actually supports (BTC 100×, ETH 75×, others
-  // 50×). Rendered as an equal-width grid so "20×" can never be clipped on 393px.
   // Do not call the position size "available to close": other orders could reduce it before execution.
   const mobileHoldingQuantity = (side: "long" | "short"): number | string | null => {
     if (!selectedMarket || !accountUid || positionsOwner !== accountUid || positionsLoading || positionsError) return null;
@@ -1113,37 +1116,26 @@ export function ContractPage() {
   };
   const mobileOrderEntry = (
     <form onSubmit={(e) => void submitOrder(e, true)} className="compact-trade-form flex h-full flex-col gap-1 text-brand-text">
-      {/* Only the selected label has a compact backdrop; the entire segment remains a button. */}
-      <div className="grid grid-cols-2 gap-1 rounded-md border border-brand-border/60" role="group" aria-label={t("Position intent")}>
+      <div className="grid grid-cols-2 rounded-md border border-brand-border/60" role="group" aria-label={t("Position intent")}>
         {(["open", "close"] as const).map((kind) => (
           <button key={kind} type="button" aria-pressed={mobileSideTab === kind}
             onClick={() => { if (kind !== mobileSideTab) { setMobileSideTab(kind); setMobileQuantity(""); setSubmitError(""); setSubmitOk(""); } }}
-            className={cn("flex h-9 items-center justify-center rounded-md text-[13px] leading-tight font-semibold transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent", mobileSideTab === kind ? "text-brand-text" : "text-brand-text-muted hover:text-brand-text")}>
-            <span className={cn("rounded-sm px-1.5 py-0.5", mobileSideTab === kind && "bg-brand-surface-hover")}>{kind === "open" ? t("Open position") : t("Close position")}</span>
+            className={cn("flex h-10 min-w-0 items-center justify-center rounded-[5px] px-1 text-center text-[13px] leading-tight font-semibold transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent",
+              mobileSideTab === kind ? "bg-brand-surface-hover text-brand-text" : "text-brand-text-muted hover:text-brand-text")}>
+            {kind === "open" ? t("Open position") : t("Close position")}
           </button>
         ))}
       </div>
 
-      {mobileSideTab === "open" ? <>
-        <div className="flex items-center justify-between px-1 text-xs text-brand-text-muted">
-          <span>{t("Isolated")}</span>
-          <span className="font-mono tabular-nums text-brand-accent">{effectiveLeverage}×</span>
+      {mobileSideTab === "open" ? (
+        <div data-testid="perp-mobile-margin-row" className="grid grid-cols-2 gap-1.5">
+          <span className="flex h-10 min-w-0 items-center justify-center rounded-md bg-brand-surface-2 px-1 text-center text-xs leading-tight text-brand-text-muted">{t("Isolated")}</span>
+          <MobileLeveragePicker key={selectedMarket?.symbol} value={effectiveMobileLeverage}
+            max={mobileMaxLeverage} disabled={busy || actionBusy || marketsFallback || !selectedMarket}
+            onChange={(next) => { setMobileLeverage(next); setSubmitError(""); setSubmitOk(""); }} />
         </div>
-      {/* 杠杆档位：4 列等宽网格（10× / 20× / 50× / 100×），窄屏不截断 */}
-      <div className="grid h-8 items-center justify-items-center gap-1 border-b border-brand-border/60" role="group" aria-label={t("Leverage")} data-testid="perp-leverage-pills"
-        style={{ gridTemplateColumns: `repeat(${leverageOptions.length}, minmax(0, 1fr))` }}>
-        {leverageOptions.map((n) => (
-          <button key={n} type="button" onClick={() => setLeveragePills(n)}
-            className={cn("flex h-full w-full max-w-[34px] min-w-0 items-center justify-center rounded-md px-0.5 text-[10px] font-semibold leading-none tabular-nums transition-colors",
-              effectiveLeverage === n ? "text-brand-accent" : "text-brand-text-muted hover:text-brand-text")}>
-            <span className={cn("rounded-sm px-1 py-0.5", effectiveLeverage === n && "bg-brand-accent/10")}>{n}×</span>
-          </button>
-        ))}
-      </div>
+      ) : null}
 
-      </> : null}
-
-      {/* 委托类型 Select（币安风格） */}
       <div className="relative">
         <label className="sr-only" htmlFor="mobile-order-type">{t("Order type")}</label>
         <Select
@@ -1156,8 +1148,8 @@ export function ContractPage() {
           }}
           className="h-10 w-full rounded-lg bg-brand-surface-2 pl-3 text-[13px] font-medium text-brand-text"
         >
-          <option value="market">{t("Market")}</option>
-          <option value="limit">{t("Limit")}</option>
+          <option value="market">{t("Market order")}</option>
+          <option value="limit">{t("Limit order")}</option>
         </Select>
       </div>
 

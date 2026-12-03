@@ -20,7 +20,7 @@ const SURFACE_2 = "rgb(18, 22, 28)"; // --color-brand-surface-2 #12161C
 const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; holdingSide?: "long" | "short"; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; maxLeverage?: number; holdingSide?: "long" | "short"; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
   const acceptedOrders = new Set<unknown>();
   let cancelled = false;
   let closeAccepted = false;
@@ -46,7 +46,7 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
     }
     if (pathname === "/api/perpetual/markets") {
       return json({ ok: true, markets: [{
-        symbol: "BTCUSDT", base_asset: "BTC", quote_asset: "USDT", status: "trading", max_leverage: 100,
+        symbol: "BTCUSDT", base_asset: "BTC", quote_asset: "USDT", status: "trading", max_leverage: options.maxLeverage ?? 100,
         price_tick: "0.01", quantity_step: "0.000001", min_quantity: "0.000001", funding_interval_sec: 28800,
         market_quantity_step: "0.0003", market_min_quantity: "0.0003", taker_fee_rate: "0.001",
         funding_rate_cap: 0.0075, mark_price: "65000", index_price: "65000", min_notional: "5",
@@ -478,7 +478,11 @@ test("perpetual phone market opens size once, honor fees and lot steps, and send
   await expect(derived).toHaveText("—");
   await expect(work.getByText("Openable", { exact: true })).toHaveCount(0);
   await expect(slider).toBeEnabled();
-  await work.getByRole("group", { name: "Leverage" }).getByRole("button", { name: "10×" }).click();
+  const leverage = work.getByTestId("perp-mobile-leverage");
+  const picker = page.getByRole("dialog", { name: "Leverage", exact: true });
+  await leverage.click();
+  await picker.getByRole("button", { name: "10×", exact: true }).click();
+  await picker.getByRole("button", { name: "Apply leverage", exact: true }).click();
   await slider.press("End");
   await expect(slider).toHaveValue("100");
   await expect(margin).toHaveValue("4950.49");
@@ -494,7 +498,18 @@ test("perpetual phone market opens size once, honor fees and lot steps, and send
   await margin.press("Enter");
   expect(requests).toHaveLength(0);
   await expect(derived).toHaveText("0.0153 BTC");
-  await work.getByRole("group", { name: "Leverage" }).getByRole("button", { name: "20×" }).click();
+  await leverage.click();
+  await picker.getByRole("button", { name: "20×", exact: true }).click();
+  await expect(derived).toHaveText("0.0153 BTC");
+  await picker.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(leverage).toHaveText("10×");
+  await expect(leverage).toBeFocused();
+  await leverage.click();
+  await expect(picker.getByRole("slider")).toHaveValue("10");
+  await picker.getByRole("button", { name: "20×", exact: true }).click();
+  await picker.getByRole("button", { name: "Apply leverage", exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(leverage).toHaveText("20×");
   await expect(derived).toHaveText("0.0306 BTC");
   await expect.poll(async () => (await long.boundingBox())!.y + (await long.boundingBox())!.height)
     .toBeLessThan((await short.boundingBox())!.y);
@@ -546,5 +561,30 @@ test("perpetual phone market open doesn't size or send against an index-only mar
   await expect(work.getByTestId("perp-market-quantity")).toHaveText("—");
   await work.getByRole("button", { name: "Open long", exact: true }).click();
   await expect(work.getByRole("alert")).toHaveText("Live perpetual market data is unavailable. No order was sent.");
+  expect(requests).toHaveLength(0);
+});
+
+test("perpetual phone leverage drawer is limited to the market and closes on desktop", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { maxLeverage: 12, requests });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/contract");
+  const mobile = page.getByTestId("perp-mobile-workspace");
+  const trigger = mobile.getByTestId("perp-mobile-leverage");
+  const dialog = page.getByRole("dialog", { name: "Leverage", exact: true });
+  await trigger.click();
+  const range = dialog.getByRole("slider", { name: "Leverage", exact: true });
+  await expect(range).toHaveAttribute("max", "12");
+  await expect(dialog.getByRole("button", { name: "20×", exact: true })).toHaveCount(0);
+  await range.press("End");
+  await expect(dialog.getByTestId("perp-leverage-draft")).toHaveText("12×");
+  await dialog.getByRole("button", { name: "Apply leverage", exact: true }).click();
+  await expect(trigger).toHaveText("12×");
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("perp-desktop-terminal")).toBeVisible();
+  await expect(mobile).toBeHidden();
   expect(requests).toHaveLength(0);
 });
