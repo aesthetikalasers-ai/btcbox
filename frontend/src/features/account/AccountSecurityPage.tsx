@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, Copy, Lock, ShieldCheck, Smartphone, Wa
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { TwoFactorCard } from "./TwoFactorCard";
-import { PageFrame } from "../pages/Pages";
+import { PageFrame } from "../pages/PageFrame";
 import { getAccount, type AccountSnapshot } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useAuthDialog } from "../../lib/auth-dialog";

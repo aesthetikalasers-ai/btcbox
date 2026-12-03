@@ -7,7 +7,7 @@ import { Button } from "../../components/ui/button";
 import { useAuth } from "../../lib/auth";
 import { useI18n } from "../../lib/i18n";
 import { getSpotMarketPairs, getTradingStatus, getSecondsPolicy, getEarnCatalog, getPerpMarkets, type SpotMarketPair, type TradingStatus } from "../../lib/api";
-import { PageFrame } from "./Pages";
+import { PageFrame } from "./PageFrame";
 
 
 /**
