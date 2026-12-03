@@ -21,7 +21,8 @@ const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
 const TEXT_MUTED = "rgb(166, 176, 189)"; // --color-brand-text-muted #A6B0BD
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>>; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+  const acceptedOrders = new Set<unknown>();
   let cancelled = false;
   let closeAccepted = false;
   const openOrder = { order_id: "synthetic-open", symbol: "BTCUSDT", type: "limit", side: "buy", price: "65000", quantity: "0.001", status: "open", leverage: 10 };
@@ -53,8 +54,12 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
     }
     if (pathname === "/api/perpetual/order" && route.request().method() === "POST") {
       if (!options.requests) return route.abort();
-      options.requests.push(route.request().postDataJSON());
-      return json({ ok: true, order_id: "synthetic-order", status: "open" });
+      const order = route.request().postDataJSON();
+      options.requests.push(order);
+      if (options.denyFirstRetry && options.requests.length === 2) return json({ ok: false, code: "ACCOUNT_FROZEN" }, 403);
+      acceptedOrders.add(order.client_order_id);
+      if (options.lostOrderResponse && options.requests.length === 1) return route.abort("timedout");
+      return json({ ok: true, order_id: `synthetic-order-${acceptedOrders.size}`, status: "open" });
     }
     if (pathname === "/api/perpetual/order" && route.request().method() === "DELETE" && options.actions === "cancel-timeout") {
       options.requests?.push(route.request().postDataJSON());
@@ -249,5 +254,39 @@ for (const scenario of ["close-success", "close-rejected", "close-still-open"] a
     await expect(page.getByText(text, { exact: true }).filter({ visible: true })).toBeVisible();
     expect(requests).toHaveLength(1);
     expect(requests[0].symbol).toBe("BTCUSDT");
+  });
+}
+
+for (const denyFirstRetry of [false, true]) {
+  test(`trade interaction QA perpetual open timeout retains one order after refresh (retry denied: ${denyFirstRetry})`, async ({ page }) => {
+    const requests: Array<Record<string, unknown>> = [];
+    await mockEmptyPerpetualWorkspace(page, { requests, lostOrderResponse: true, denyFirstRetry });
+    const phone = test.info().project.name === "mobile-chromium";
+    await page.setViewportSize({ width: phone ? 390 : 1440, height: 844 });
+    await page.goto("/contract");
+    const workspace = page.getByTestId(phone ? "perp-mobile-workspace" : "perp-desktop-terminal");
+    const form = workspace.locator("form");
+    await form.getByRole("textbox", { name: "Price", exact: true }).fill("64999");
+    await form.getByRole("textbox", { name: "Quantity", exact: true }).fill("0.001");
+    await form.getByRole("button", { name: phone ? "Buy" : "Long", exact: true }).last().click();
+    const pending = workspace.getByTestId("perp-pending-order");
+    await expect(pending.getByRole("alert")).toContainText("We couldn't confirm whether this order was accepted");
+    await expect(form).toHaveCount(0);
+    expect(requests).toHaveLength(1);
+    await page.reload();
+    await expect(pending).toContainText("0.001 @ 64999");
+    const retry = pending.getByRole("button", { name: "Retry same order" });
+    await retry.click();
+    if (denyFirstRetry) {
+      await expect(retry).toBeEnabled();
+      await expect(pending.getByRole("alert")).toContainText("We couldn't confirm whether this order was accepted");
+      await retry.click();
+    }
+    await expect(workspace.getByText("Order submitted — synthetic-or")).toBeVisible();
+    expect(requests).toEqual(Array.from({length: denyFirstRetry ? 3 : 2}, () => requests[0]));
+    await expect(pending).toHaveCount(0);
+    await page.reload();
+    await expect(form.getByRole("textbox", { name: "Quantity", exact: true })).toBeVisible();
+    await expect(pending).toHaveCount(0);
   });
 }

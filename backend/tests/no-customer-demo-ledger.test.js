@@ -375,7 +375,7 @@ test("trade hub does not claim unsupported leverage, liquidity or execution avai
   assert.ok(hub.includes('to="/earn"'));
   const perp = fs.readFileSync(path.join(root, "features/pages/ContractPage.tsx"), "utf8");
   const seconds = fs.readFileSync(path.join(root, "features/pages/SecondsPage.tsx"), "utf8");
-  assert.ok(perp.includes("marketsFallback") && perp.includes("disabled={busy || actionBusy || marketsFallback"));
+  assert.ok(perp.includes("marketsFallback") && perp.includes("disabled={busy || actionBusy || !currentSavedOrder || marketsFallback"));
   assert.ok(seconds.includes("policy?.actions_enabled === true"));
 });
 
