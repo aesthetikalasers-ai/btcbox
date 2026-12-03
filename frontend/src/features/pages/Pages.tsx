@@ -121,12 +121,15 @@ export function MyPage(){
   getSupportUnread(controller.signal).then((count)=>{if(!controller.signal.aborted)setSupportUnread(count);}).catch(()=>{});
   return ()=>controller.abort();
  },[status,reload]);
+ const ordersShortcut={title:"Orders",to:"/orders",icon:ChartNoAxesCombined};
+ // Keep Orders usable if the profile read is pending or fails.
+ const hasPrimaryOrders=status==="authenticated"&&!loading&&!error&&Boolean(account);
  const links=[
-  {title:"Orders",to:"/orders",icon:ChartNoAxesCombined,surface:"border-brand-info/25 bg-brand-surface",iconTone:"bg-brand-info/10 text-brand-info",hoverTone:"hover:border-brand-info/45"},
-  {title:"Referral & Rewards",to:"/rewards",icon:Gift,surface:"border-brand-accent/25 bg-brand-surface",iconTone:"bg-brand-accent/10 text-brand-accent",hoverTone:"hover:border-brand-accent/45"},
-  {title:"Support",to:"/support",icon:Headset,surface:"border-brand-violet/25 bg-brand-surface",iconTone:"bg-brand-violet/10 text-brand-violet",hoverTone:"hover:border-brand-violet/45"},
-  {title:"Settings",to:"/settings",icon:ShieldCheck,surface:"border-brand-teal/25 bg-brand-surface",iconTone:"bg-brand-teal/10 text-brand-teal",hoverTone:"hover:border-brand-teal/45"},
-  {title:"Trust centre",to:"/trust",icon:ShieldCheck,surface:"border-brand-border bg-brand-surface",iconTone:"bg-brand-surface-2 text-brand-text-muted",hoverTone:"hover:border-brand-border-strong"},
+  {title:"Support",to:"/support",icon:Headset},
+  {title:"Trust centre",to:"/trust",icon:ShieldCheck},
+  ...(hasPrimaryOrders?[]:[ordersShortcut]),
+  {title:"Settings",to:"/settings",icon:ShieldCheck},
+  {title:"Referral & Rewards",to:"/rewards",icon:Gift},
  ];
  return <PageFrame title="My account" tone="account">
   {status==="loading"?<AuthRestoreState label="Loading account profile…"/>
@@ -151,6 +154,7 @@ export function MyPage(){
     </div>
    </CardContent></Card>
    <div className="divide-y divide-brand-border-subtle overflow-hidden rounded-xl border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
+    {hasPrimaryOrders&&<Link to={ordersShortcut.to} className="flex min-h-[52px] items-center gap-3 px-4 transition-colors hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><ChartNoAxesCombined className="h-4 w-4"/></span><span className="min-w-0 flex-1 text-sm font-semibold text-brand-text">{t("Orders")}</span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>}
     <Link to="/address-book" className="flex min-h-[52px] items-center gap-3 px-4 transition-colors hover:bg-brand-surface-2"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-cyan/10 text-brand-cyan"><Wallet className="h-4 w-4"/></span><span className="min-w-0 flex-1 text-sm font-semibold text-brand-text">{t("Address book")}</span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
     <Link to="/fund-password" className="flex min-h-[52px] items-center gap-3 px-4 py-1.5 transition-colors hover:bg-brand-surface-2"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal/10 text-brand-teal"><KeyRound className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Fund password")}</span><span className="min-w-0 break-words text-xs text-brand-text-muted sm:text-right">{t("Set or change")}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
     <Link to="/kyc" className="flex min-h-[52px] items-center gap-3 px-4 py-1.5 transition-colors hover:bg-brand-surface-2"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-cyan/10 text-brand-cyan"><BadgeCheck className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Verification")}</span><span className={`min-w-0 break-words text-xs font-semibold sm:text-right ${normalizeKycStatus(account.kyc?.status)==="verified"?"text-brand-success":normalizeKycStatus(account.kyc?.status)==="rejected"?"text-brand-danger":"text-brand-text-muted"}`}>{kycStatusLabel(normalizeKycStatus(account.kyc?.status),t)}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
