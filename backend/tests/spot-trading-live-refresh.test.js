@@ -356,7 +356,7 @@ test('admin KYC refresh responses cannot overwrite a newer post-review queue sna
 });
 
 test('admin initial KYC and withdrawal tab loads cannot overwrite a newer queue refresh', () => {
-  const admin = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/features/admin/AdminPage.tsx'), 'utf8');
+  const admin = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/features/admin/AdminPage.tsx'), 'utf8').replace(/\r\n/g, '\n');
   const loadStart = admin.indexOf('const loadTab = useCallback');
   const loadEnd = admin.indexOf('useEffect(() => {\n    void loadTab();', loadStart);
   assert.ok(loadStart >= 0 && loadEnd > loadStart);
