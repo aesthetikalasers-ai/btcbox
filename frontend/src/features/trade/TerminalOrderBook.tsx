@@ -137,6 +137,7 @@ function LevelRows({
   decimals,
   sizeDecimals,
   onPick,
+  pricePickingDisabled,
 }: {
   rows: Array<[string, string]>;
   cumulative: number[];
@@ -145,6 +146,7 @@ function LevelRows({
   decimals: number;
   sizeDecimals: number;
   onPick: (price: string, side: "ask" | "bid") => void;
+  pricePickingDisabled: boolean;
 }) {
   const color = side === "ask" ? "text-loss" : "text-profit";
   return (
@@ -154,6 +156,7 @@ function LevelRows({
           key={side + row[0]}
           type="button"
           onClick={() => onPick(row[0], side)}
+          disabled={pricePickingDisabled}
           data-side={side}
           title={row[0] + " · " + row[1]}
           className="spot-book-row spot-book-row--click font-mono tabular-nums"
@@ -191,6 +194,7 @@ export function TerminalOrderBook({
   view,
   onViewChange,
   onPickPrice,
+  pricePickingDisabled = false,
   usdtUsd,
   rows = 10,
   className = "",
@@ -203,6 +207,7 @@ export function TerminalOrderBook({
   view: BookView;
   onViewChange: (value: BookView) => void;
   onPickPrice: (price: string, side?: "ask" | "bid") => void;
+  pricePickingDisabled?: boolean;
   /** Verified USDT→USD rate for the "≈ $" hint; null means unavailable. */
   usdtUsd?: number | null;
   rows?: number;
@@ -302,7 +307,7 @@ export function TerminalOrderBook({
         <div className="term-book-body">
           <div className={view === "bids" ? "hidden" : "flex flex-col"} data-book-side="asks">
             {askRows.length ? (
-              <LevelRows rows={askRows} cumulative={askRowsCumulative} widths={askRowsWidths} side="ask" decimals={decimals} sizeDecimals={sizeDecimals} onPick={onPickPrice} />
+              <LevelRows rows={askRows} cumulative={askRowsCumulative} widths={askRowsWidths} side="ask" decimals={decimals} sizeDecimals={sizeDecimals} onPick={onPickPrice} pricePickingDisabled={pricePickingDisabled} />
             ) : (
               <p className="py-2 text-center text-[11px] text-brand-text-muted">—</p>
             )}
@@ -314,6 +319,7 @@ export function TerminalOrderBook({
               className={"term-book-mid-price " + (up ? "text-profit" : "text-loss")}
               title={t("Last price")}
               onClick={() => onPickPrice(lastPrice)}
+              disabled={pricePickingDisabled}
             >
               {lastPrice || "—"}
             </button>
@@ -337,7 +343,7 @@ export function TerminalOrderBook({
 
           <div className={view === "asks" ? "hidden" : "flex flex-col"} data-book-side="bids">
             {bids.length ? (
-              <LevelRows rows={bids} cumulative={bidCumulative} widths={bidWidths} side="bid" decimals={decimals} sizeDecimals={sizeDecimals} onPick={onPickPrice} />
+              <LevelRows rows={bids} cumulative={bidCumulative} widths={bidWidths} side="bid" decimals={decimals} sizeDecimals={sizeDecimals} onPick={onPickPrice} pricePickingDisabled={pricePickingDisabled} />
             ) : (
               <p className="py-2 text-center text-[11px] text-brand-text-muted">—</p>
             )}
