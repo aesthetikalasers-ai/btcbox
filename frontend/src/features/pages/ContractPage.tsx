@@ -837,7 +837,9 @@ export function ContractPage() {
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2 xl:gap-3">
                 <span className="truncate text-sm font-bold text-brand-text">{pos.symbol}</span>
-                <span className="rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 font-mono text-[10px] text-brand-text-muted max-xl:rounded-sm max-xl:px-[3px] max-xl:py-px max-xl:leading-[12px]">{pos.leverage || effectiveLeverage}×</span>
+                {typeof pos.leverage === "number" && Number.isInteger(pos.leverage) && pos.leverage >= 1 ? (
+                  <span data-testid="perp-position-leverage" className="rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 font-mono text-[10px] text-brand-text-muted max-xl:rounded-sm max-xl:px-[3px] max-xl:py-px max-xl:leading-[12px]">{pos.leverage}×</span>
+                ) : null}
               </div>
               {sideBadge(pos.side, t)}
             </div>
