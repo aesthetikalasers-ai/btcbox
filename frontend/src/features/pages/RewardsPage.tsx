@@ -10,7 +10,7 @@ import { DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAccess";
 import { useAuthDialog } from "../../lib/auth-dialog";
 import { useI18n } from "../../lib/i18n";
 import { getReferralData, referralShareUrl, type ReferralData } from "../../lib/referral";
-import { PageFrame } from "./Pages";
+import { PageFrame } from "./PageFrame";
 
 /**
  * Referral rewards.

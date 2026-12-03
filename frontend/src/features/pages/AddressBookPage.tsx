@@ -9,7 +9,7 @@ import { addAddress, getSavedCryptoAddresses, getWithdrawalConfig, type SavedAdd
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { PageFrame } from "./Pages";
+import { PageFrame } from "./PageFrame";
 
 function statusBadge(item: SavedAddress, t: (key: string) => string) {
   if (item.blocked) return <Badge variant="destructive">{t("Blocked")}</Badge>;

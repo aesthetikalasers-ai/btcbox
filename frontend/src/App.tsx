@@ -4,7 +4,6 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-r
 import { AppLayout } from "./components/layout/AppLayout";
 import { I18nProvider } from "./lib/i18n";
 import { AuthCallbackPage, AuthPage } from "./features/auth/AuthPages";
-import { AccountSecurityPage } from "./features/account/AccountSecurityPage";
 import { useAuth } from "./lib/auth";
 import { useI18n } from "./lib/i18n";
 import { Button } from "./components/ui/button";
@@ -17,6 +16,7 @@ const MarketsPage = lazy(() => import("./features/markets/MarketsPage").then((m)
 const AdminPage = lazy(() => import("./features/admin/AdminPage").then((m) => ({ default: m.AdminPage })));
 const TradeHubPage = lazy(() => import("./features/pages/TradeHubPage").then((m) => ({ default: m.TradeHubPage })));
 const AssetsPage = lazy(() => import("./features/assets/AssetsPage").then((m) => ({ default: m.AssetsPage })));
+const AccountSecurityPage = lazy(() => import("./features/account/AccountSecurityPage").then((m) => ({ default: m.AccountSecurityPage })));
 const FundsPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.FundsPage })));
 const MyPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.MyPage })));
 const SpotTradingPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.SpotTradingPage })));

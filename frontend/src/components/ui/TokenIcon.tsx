@@ -1,11 +1,14 @@
 import { cn } from "../../lib/utils";
 import { useEffect, useState } from "react";
 
-// Lazily resolve the `cryptocurrency-icons` color SVG set (nearly 500 coins).
-// import.meta.glob returns a map of "path" -> dynamic import(); we resolve the
-// exact color icon for a symbol at render time and fall back to the local
-// monogram disc when the symbol is missing from the set.
-const cryptoIconModules = import.meta.glob<string>("../../../node_modules/cryptocurrency-icons/svg/color/*.svg", { eager: true, import: "default" });
+// Keep the symbol-to-URL map synchronous without embedding the entire SVG
+// catalogue in the JavaScript bundle. Native image lazy loading then fetches
+// only the icons actually rendered, with hashed assets cached independently.
+const cryptoIconModules = import.meta.glob<string>("../../../node_modules/cryptocurrency-icons/svg/color/*.svg", {
+  eager: true,
+  import: "default",
+  query: "?no-inline",
+});
 
 const iconUrlFor = (symbol: string): string | undefined => {
   const key = `../../../node_modules/cryptocurrency-icons/svg/color/${symbol.toLowerCase()}.svg`;

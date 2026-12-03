@@ -8,7 +8,7 @@ import { useAuth } from "../../lib/auth";
 import { DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAccess";
 import { getAccount, setFundPassword, type AccountSnapshot } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
-import { PageFrame } from "../pages/Pages";
+import { PageFrame } from "../pages/PageFrame";
 
 export function FundPasswordPage() {
   const { t } = useI18n();
