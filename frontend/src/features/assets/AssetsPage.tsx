@@ -10,6 +10,8 @@ import { useAuth } from "../../lib/auth";
 import { DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAccess";
 
 const PINNED_COINS = ["BTC", "ETH", "USDT"];
+const BALANCE_PRIVACY_KEY = "btcbox-asset-balances-hidden";
+const BALANCE_MASK = "****";
 
 /** Display names shown under each asset symbol (Binance-style asset list). */
 const COIN_NAMES: Record<string, string> = {
@@ -47,10 +49,24 @@ export function AssetsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
-  // 隐私模式：隐藏总资产数字（币安 App 同款眼睛切换）。
-  const [balanceVisible, setBalanceVisible] = useState(true);
+  // Keep the privacy choice on refresh and navigation within this tab.
+  const [balanceHidden, setBalanceHidden] = useState(() => {
+    try { return window.sessionStorage.getItem(BALANCE_PRIVACY_KEY) === "1"; }
+    catch { return false; }
+  });
   const requestIdRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+
+  function toggleBalanceVisibility() {
+    const next = !balanceHidden;
+    setBalanceHidden(next);
+    try {
+      if (next) window.sessionStorage.setItem(BALANCE_PRIVACY_KEY, "1");
+      else window.sessionStorage.removeItem(BALANCE_PRIVACY_KEY);
+    } catch { /* The toggle still works when session storage is unavailable. */ }
+  }
+
+  const displayBalance = (value: string | number) => balanceHidden ? BALANCE_MASK : formatDecimalAmount(value, numberLocale);
 
   async function load() {
     controllerRef.current?.abort();
@@ -143,21 +159,21 @@ export function AssetsPage() {
           {/* 行 1：总资产估值 + 隐私眼睛 */}
           <div className="relative flex items-center gap-2">
             <p id="asset-estimated-total" className="text-sm text-brand-text-secondary">{t("Estimated total value")}</p>
-            <button type="button" onClick={() => setBalanceVisible((v) => !v)} aria-label={t("Toggle balance visibility")}
+            <button type="button" onClick={toggleBalanceVisibility} aria-label={t("Toggle balance visibility")} aria-pressed={balanceHidden}
               className="flex h-6 w-6 items-center justify-center rounded text-brand-text-muted transition-colors hover:text-brand-text">
-              {balanceVisible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+              {balanceHidden ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
             </button>
           </div>
           {/* 行 2：大数字 + USDT ▾ */}
           <div className="relative flex items-baseline gap-2">
             <p className="break-all font-mono text-[30px] font-bold leading-tight tracking-tight tabular-nums text-brand-text sm:text-[36px]">
-              {loading ? "—" : !balanceVisible ? "****" : account?.valuation_complete ? formatDecimalAmount(account.totalUsdt, numberLocale) : "—"}
+              {loading ? "—" : balanceHidden ? BALANCE_MASK : account?.valuation_complete ? formatDecimalAmount(account.totalUsdt, numberLocale) : "—"}
             </p>
             <span className="flex items-center text-sm font-semibold text-brand-text-muted">USDT <ChevronDown className="ml-0.5 inline h-3.5 w-3.5" /></span>
           </div>
           {/* 行 3：≈ $ 小字 */}
           <p className="relative text-xs text-brand-text-muted">
-            {loading ? "" : !balanceVisible ? "" : account?.valuation_complete ? `≈ $${formatDecimalAmount(account.totalUsdt, numberLocale)}` : ""}
+            {loading ? "" : balanceHidden ? "" : account?.valuation_complete ? `≈ $${formatDecimalAmount(account.totalUsdt, numberLocale)}` : ""}
           </p>
           {/* One funding group instead of two toolbars: deposit/withdraw stay the
               primary pair (filled + outline) and convert/earn sit in the same row
@@ -187,9 +203,9 @@ export function AssetsPage() {
                     <p className="mt-0.5 truncate text-[11px] text-brand-text-muted">{coinName ? t(coinName) : coin}</p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="font-mono text-sm font-bold tabular-nums text-brand-text">{formatDecimalAmount(balance.free, numberLocale)}</p>
-                    <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{t("In orders")}: {formatDecimalAmount(balance.frozen, numberLocale)}</p>
-                    {balance.valuation_available === true && balance.usdt !== undefined ? <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{formatDecimalAmount(balance.usdt, numberLocale)} USDT</p> : null}
+                    <p className="font-mono text-sm font-bold tabular-nums text-brand-text">{displayBalance(balance.free)}</p>
+                    <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{t("In orders")}: {displayBalance(balance.frozen)}</p>
+                    {balance.valuation_available === true && balance.usdt !== undefined ? <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{displayBalance(balance.usdt)} USDT</p> : null}
                   </div>
                 </div>
                 <div className="mt-2.5 flex justify-end gap-2">
