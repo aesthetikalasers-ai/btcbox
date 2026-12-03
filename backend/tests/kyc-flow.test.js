@@ -207,7 +207,7 @@ test('no new KYC RBAC permission was invented; only the existing kyc.read and ky
 test('admin overview links KYC counts to the review queue and user profiles can perform audited manual KYC', () => {
   assert.ok(admin.includes('{ label:"Pending KYC", value:stats.pending_kyc, tab:"kyc" as Tab, permission:"kyc.read" }'));
   assert.ok(admin.includes('adminText("Open review queue")'));
-  assert.ok(admin.includes('setTab(item.tab!)'));
+  assert.ok(admin.includes('onClick={()=>openSection(item.tab!)}'));
   assert.ok(admin.includes('adminText("KYC verification")'));
   assert.ok(admin.includes('adminText("Perform manual KYC verification")'));
   assert.ok(admin.includes('setReviewDialog({kind:"kyc-manual",uid:selectedUser.uid})'));
