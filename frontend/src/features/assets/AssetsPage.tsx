@@ -137,12 +137,12 @@ export function AssetsPage() {
           gone, so surfacing "Sign in to view your assets." as a red alert would
           be misleading. Real service errors still show. */}
       {error && (authenticated || !DEV_OPEN_ACCOUNT_PAGES) && <Card className="border-brand-danger/25 bg-brand-danger/[0.045]"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="type-body-compact text-brand-danger" role="alert">{t(error)}</p>{signedOut && <Button asChild size="sm"><Link to="/login">{t("Sign in")}</Link></Button>}</CardContent></Card>}
-      <Card className="relative isolate overflow-hidden border border-white/10 bg-white/[0.03] shadow-2xl backdrop-blur-md">
+      <Card role="region" aria-labelledby="asset-estimated-total" className="relative isolate overflow-hidden border border-white/10 bg-white/[0.03] shadow-2xl backdrop-blur-md">
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-brand-accent/60 to-transparent" />
         <CardContent className="relative flex flex-col gap-4 p-5 sm:p-6">
           {/* 行 1：总资产估值 + 隐私眼睛 */}
           <div className="relative flex items-center gap-2">
-            <p className="text-sm text-brand-text-secondary">{t("Estimated total value")}</p>
+            <p id="asset-estimated-total" className="text-sm text-brand-text-secondary">{t("Estimated total value")}</p>
             <button type="button" onClick={() => setBalanceVisible((v) => !v)} aria-label={t("Toggle balance visibility")}
               className="flex h-6 w-6 items-center justify-center rounded text-brand-text-muted transition-colors hover:text-brand-text">
               {balanceVisible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}

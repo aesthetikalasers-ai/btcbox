@@ -555,16 +555,19 @@ test("authenticated assets page renders only the mocked account balances", async
   await page.goto("/assets");
 
   await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
-  // The individual balances remain visible, but an incomplete valuation must not be shown as a total.
-  // Decimal strings retain their exact fractional precision, including trailing zeroes.
-  await expect(page.getByText("125.50", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("10.00", { exact: true })).toBeVisible();
-  await expect(page.getByText("USDT", { exact: true })).toBeVisible();
-  await expect(page.getByText("0.002", { exact: true })).toBeVisible();
-  await expect(page.getByText("125.50 USDT", { exact: true })).toBeVisible();
+  // The summary must not promote a partial valuation; the asset row still shows its own value.
+  const total = page.getByRole("region", { name: "Estimated total value" });
+  const balances = page.getByTestId("asset-balance-list");
+  await expect(balances.getByText("125.50", { exact: true })).toBeVisible();
+  await expect(balances.getByText("In orders: 10.00", { exact: true })).toBeVisible();
+  await expect(balances.getByText("USDT", { exact: true })).toBeVisible();
+  await expect(balances.getByText("0.002", { exact: true })).toBeVisible();
+  await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
+  await expect(total.getByText("—", { exact: true })).toBeVisible();
+  await expect(total.getByText("125.50", { exact: true })).toHaveCount(0);
 });
 
-test("mobile asset and account pages keep balances readable and copy controls touch-sized", async ({ page }) => {
+test("mobile asset and account pages keep balances readable and copy controls touch-sized @routing", async ({ page }) => {
   await page.route("**/api/account", async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(authenticatedAccountFixture) });
   });
@@ -573,9 +576,12 @@ test("mobile asset and account pages keep balances readable and copy controls to
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/assets");
     await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
-    await expect(page.getByText("125.50", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("0.002", { exact: true })).toBeVisible();
-    await expect(page.getByText("125.50 USDT", { exact: true })).toHaveCount(0);
+    const total = page.getByRole("region", { name: "Estimated total value" });
+    const balances = page.getByTestId("asset-balance-list");
+    await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
+    await expect(balances.getByText("0.002", { exact: true })).toBeVisible();
+    await expect(total.getByText("—", { exact: true })).toBeVisible();
+    await expect(total.getByText("125.50", { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
     await page.goto("/me");
