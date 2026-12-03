@@ -612,6 +612,48 @@ test("authenticated assets page renders only the mocked account balances", async
   await expect(total.getByText("125.50", { exact: true })).toHaveCount(0);
 });
 
+test("asset privacy hides the total and every row amount through a tab refresh @routing", async ({ page }) => {
+  await page.route("**/api/account", route => route.fulfill({ json: {
+    ...authenticatedAccountFixture,
+    totalUsdt: "432.10", valuation_complete: true, unpriced_assets: [],
+    balances: { ...authenticatedAccountFixture.balances, BTC: { ...authenticatedAccountFixture.balances.BTC, free: "0.123456789012345678" } },
+  } }));
+  await page.goto("/assets");
+
+  const total = page.getByRole("region", { name: "Estimated total value" });
+  const balances = page.getByTestId("asset-balance-list");
+  const toggle = total.getByRole("button", { name: "Toggle balance visibility" });
+  const rawAmounts = ["432.10", "125.50", "10.00", "0.123456789012345678"];
+
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(total.getByText("432.10", { exact: true })).toBeVisible();
+  await expect(total.getByText("≈ $432.10", { exact: true })).toBeVisible();
+  await expect(balances.getByText("125.50", { exact: true })).toBeVisible();
+  await expect(balances.getByText("In orders: 10.00", { exact: true })).toBeVisible();
+  await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
+  await expect(balances.getByText("0.123456789012345678", { exact: true })).toBeVisible();
+
+  await toggle.click();
+  for (const phase of ["immediate", "reload"] as const) {
+    if (phase === "reload") await page.reload();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(total.getByText("****", { exact: true })).toBeVisible();
+    await expect(balances.getByText("**** USDT", { exact: true })).toBeVisible();
+    await expect(balances.getByText("In orders: ****", { exact: true })).toHaveCount(2);
+    const text = await page.getByRole("main").textContent();
+    for (const amount of rawAmounts) expect(text).not.toContain(amount);
+    await expect(balances.getByText("BTC", { exact: true })).toBeVisible();
+    await expect(balances.getByRole("link", { name: "Trade", exact: true })).toHaveCount(2);
+    await expect(total.getByRole("link", { name: "Withdraw", exact: true })).toHaveAttribute("href", "/withdraw");
+  }
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(total.getByText("432.10", { exact: true })).toBeVisible();
+  await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
+  await expect(balances.getByText("0.123456789012345678", { exact: true })).toBeVisible();
+});
+
 test("mobile asset and account pages keep balances readable and copy controls touch-sized @routing", async ({ page }) => {
   await page.route("**/api/account", async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(authenticatedAccountFixture) });
