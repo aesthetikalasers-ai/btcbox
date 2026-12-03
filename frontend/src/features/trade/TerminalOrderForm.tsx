@@ -92,7 +92,9 @@ export function TerminalOrderForm(props: TerminalOrderFormProps) {
   const amount = price && quantity && DECIMAL_PATTERN.test(price) && DECIMAL_PATTERN.test(quantity)
     ? multiplyDecimalStrings(price, quantity)
     : "";
-  const frozen = !isAuthenticated || orderEntryEnabled !== true || busy || pendingIntentInvalid;
+  const submitBlocked = !isAuthenticated || orderEntryEnabled !== true || busy || pendingIntentInvalid;
+  const retrying = Boolean(pendingRequestId);
+  const frozen = submitBlocked || retrying;
   const totalText = amount ? formatDecimalAmount(amount, locale) + " " + quoteAsset : "—";
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -383,9 +385,9 @@ export function TerminalOrderForm(props: TerminalOrderFormProps) {
           <Button
             className={"term-submit " + (side === "buy" ? "term-submit--buy" : "term-submit--sell")}
             type="submit"
-            disabled={frozen || insufficient || orderType !== "limit" || !price || !quantity}
+            disabled={submitBlocked || (!retrying && (insufficient || orderType !== "limit" || !price || !quantity))}
           >
-            {insufficient ? t("Insufficient available balance") : submitLabel()}
+            {!retrying && insufficient ? t("Insufficient available balance") : submitLabel()}
           </Button>
           {disabledReason ? <p className="spot-policy">{disabledReason}</p> : null}
         </>
