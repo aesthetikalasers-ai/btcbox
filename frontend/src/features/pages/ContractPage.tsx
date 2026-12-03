@@ -138,10 +138,13 @@ function pnl(value: number | string | null | undefined, locale: string, digits =
   return { text: money(num, locale, digits), className: "text-brand-text-muted" };
 }
 
+// These are read-only text markers, not touch targets. Leave controls and desktop badges intact.
+const COMPACT_MOBILE_BADGE = "max-xl:min-h-0 max-xl:rounded-sm max-xl:px-[3px] max-xl:py-px max-xl:leading-[12px]";
+
 function sideBadge(side: string, t: (value: string) => string) {
   const long = side === "buy" || side === "long";
   return (
-    <Badge variant="outline" className={long ? "border-brand-success/30 bg-brand-success/10 font-bold text-brand-success" : "border-brand-danger/30 bg-brand-danger/10 font-bold text-brand-danger"}>
+    <Badge variant="outline" className={cn(long ? "border-brand-success/30 bg-brand-success/10 font-bold text-brand-success" : "border-brand-danger/30 bg-brand-danger/10 font-bold text-brand-danger", COMPACT_MOBILE_BADGE, "max-xl:text-[10px]")}>
       {long ? t("Long") : t("Short")}
     </Badge>
   );
@@ -765,7 +768,7 @@ export function ContractPage() {
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2 xl:gap-3">
                 <span className="truncate text-sm font-bold text-brand-text">{pos.symbol}</span>
-                <span className="rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 font-mono text-[10px] text-brand-text-muted">{pos.leverage || effectiveLeverage}×</span>
+                <span className="rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 font-mono text-[10px] text-brand-text-muted max-xl:rounded-sm max-xl:px-[3px] max-xl:py-px max-xl:leading-[12px]">{pos.leverage || effectiveLeverage}×</span>
               </div>
               {sideBadge(pos.side, t)}
             </div>
@@ -1034,14 +1037,14 @@ export function ContractPage() {
   // Leverage pills that this market actually supports (BTC 100×, ETH 75×, others
   // 50×). Rendered as an equal-width grid so "20×" can never be clipped on 393px.
   const mobileOrderEntry = (
-    <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full flex-col gap-1.5 text-brand-text">
-      {/* 开仓 / 平仓 胶囊切换（币安风格大胶囊） */}
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-brand-surface-2 p-[3px]" role="group" aria-label={t("Position intent")}>
+    <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full flex-col gap-1 text-brand-text">
+      {/* Only the selected label has a compact backdrop; the entire segment remains a button. */}
+      <div className="grid grid-cols-2 gap-1 rounded-md border border-brand-border/60" role="group" aria-label={t("Position intent")}>
         {(["open", "close"] as const).map((kind) => (
           <button key={kind} type="button" aria-pressed={mobileSideTab === kind}
             onClick={() => { setMobileSideTab(kind); setReduceOnly(kind === "close"); setClosePosition(kind === "close"); }}
-            className={cn("min-h-9 rounded-md py-2 text-[13px] leading-none font-semibold transition-colors", mobileSideTab === kind ? "bg-brand-surface-hover text-brand-text" : "text-brand-text-muted hover:text-brand-text")}>
-            {kind === "open" ? t("Open position") : t("Close position")}
+            className={cn("flex h-9 items-center justify-center rounded-md text-[13px] leading-tight font-semibold transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent", mobileSideTab === kind ? "text-brand-text" : "text-brand-text-muted hover:text-brand-text")}>
+            <span className={cn("rounded-sm px-1.5 py-0.5", mobileSideTab === kind && "bg-brand-surface-hover")}>{kind === "open" ? t("Open position") : t("Close position")}</span>
           </button>
         ))}
       </div>
@@ -1060,13 +1063,13 @@ export function ContractPage() {
         </button>
       </div>
       {/* 杠杆档位：4 列等宽网格（10× / 20× / 50× / 100×），窄屏不截断 */}
-      <div className="grid h-8 items-center justify-items-center gap-1 rounded-lg bg-brand-surface-2 p-1" role="group" aria-label={t("Leverage")} data-testid="perp-leverage-pills"
+      <div className="grid h-8 items-center justify-items-center gap-1 border-b border-brand-border/60" role="group" aria-label={t("Leverage")} data-testid="perp-leverage-pills"
         style={{ gridTemplateColumns: `repeat(${leverageOptions.length}, minmax(0, 1fr))` }}>
         {leverageOptions.map((n) => (
           <button key={n} type="button" onClick={() => setLeveragePills(n)}
             className={cn("flex h-full w-full max-w-[34px] min-w-0 items-center justify-center rounded-md px-0.5 text-[10px] font-semibold leading-none tabular-nums transition-colors",
-              effectiveLeverage === n ? "bg-brand-accent text-[#05201A]" : "text-brand-text-muted hover:text-brand-text")}>
-            {n}×
+              effectiveLeverage === n ? "text-brand-accent" : "text-brand-text-muted hover:text-brand-text")}>
+            <span className={cn("rounded-sm px-1 py-0.5", effectiveLeverage === n && "bg-brand-accent/10")}>{n}×</span>
           </button>
         ))}
       </div>
@@ -1312,7 +1315,7 @@ export function ContractPage() {
                 <ChevronDown className="h-4 w-4 shrink-0 text-brand-text-muted" aria-hidden="true" />
               </button>
             </div>
-            <Badge variant="outline" className="shrink-0 border-brand-violet/30 bg-brand-violet/10 px-1.5 py-0.5 text-[10px] leading-none text-brand-violet">{t("Perpetual")}</Badge>
+            <Badge variant="outline" className={cn("shrink-0 border-brand-violet/30 bg-brand-violet/10 px-1.5 py-0.5 text-[10px] leading-none text-brand-violet", COMPACT_MOBILE_BADGE)}>{t("Perpetual")}</Badge>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <Button type="button" variant="ghost" size="icon" aria-label={t("Chart")} className="h-8 w-8 text-brand-text-muted" onClick={() => setDialogOpen(true)}>
                 <BarChart3 className="h-4 w-4" aria-hidden="true" />
