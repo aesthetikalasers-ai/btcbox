@@ -158,7 +158,7 @@ test('auth entry exposes a side-by-side sign-in/register choice and truthfully g
   assert.ok(page.includes('Wallet sign-in is temporarily unavailable.'));
   assert.ok(page.includes('value="zh-CN"'));
   assert.ok(api.includes('wallet_enabled: boolean | null'));
-  assert.ok(provider.includes('setWalletEnabled(config.wallet_enabled !== false)'));
+  assert.ok(provider.includes('setWalletEnabled(config.wallet_enabled === true)'));
   assert.ok(provider.includes('"/auth/react-callback?intent=" + intent'));
 });
 
