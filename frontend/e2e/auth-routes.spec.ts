@@ -1626,6 +1626,22 @@ test("public market preview remains responsive across mobile, tablet and desktop
 
 
 
+test("unknown wallet provider availability fails closed", async ({ page }) => {
+  await page.route("**/api/auth-client-config", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      ok: true,
+      supabase_url: "https://btcbox-e2e.invalid",
+      publishable_key: "e2e-anon-key-not-valid-for-production",
+      google_enabled: false,
+      wallet_enabled: null,
+    }),
+  }));
+  await page.goto("/register");
+  await expect(page.getByRole("button", { name: "Wallet", exact: true })).toBeDisabled();
+});
+
 test("Google and Wallet provider entries have matching dimensions and responsive layout", async ({ page }) => {
   for (const viewport of [
     { width: 320, height: 780 },
