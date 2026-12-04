@@ -2040,13 +2040,14 @@ export function WithdrawPage({ view = "crypto" }: { view?: "crypto" | "bank" | "
  },[loading,pendingIntent,bankPending,pendingStorageKey,bankPendingStorageKey,submitting,bankSubmitting,t]);
  const loadMoreHistory=async()=>{
   if(!isHistory||!historyHasMore||!historyCursor||historyLoading)return;
+  const wasPaged=pagedHistoryRef.current;
   pagedHistoryRef.current=true;
   setHistoryLoading(true);setHistoryError("");
   try{
    const page=await getWithdrawalHistoryPage(historyCursor);
    setHistoryRecords(current=>{const seen=new Set(current.map(item=>item.id));return [...current,...page.withdrawals.filter(item=>!seen.has(item.id))];});
    setHistoryCursor(page.next_cursor);setHistoryHasMore(page.has_more&&!!page.next_cursor);
-  }catch{setHistoryError("Withdrawal history is temporarily unavailable.");}
+  }catch{pagedHistoryRef.current=wasPaged;setHistoryError("Withdrawal history is temporarily unavailable.");}
   finally{setHistoryLoading(false);}
  };
  const historyAvailable=isHistory&&loadedView===view&&!loading&&!needsSignIn;

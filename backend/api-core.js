@@ -5025,21 +5025,25 @@ async function handleRequest(event, context) {
         }
         return json({ ok: true, duplicate: true, msg: 'This message was already sent. It was not sent again.' });
       }
+      const trimmedKeys = [];
       if (body.uid) {
         const u = db.users[body.uid];
         if (!u) return json({ ok: false, msg: 'User not found.' }, 404);
         if (!Array.isArray(u.support_messages)) u.support_messages = [];
         u.support_messages.push({ id: 'M' + Date.now() + crypto.randomBytes(3).toString('hex'), from: 'admin', content: content, time: nowStr(), request_id: requestId });
+        trimmedKeys.push(...trimSupportThread(u));
       } else {
         Object.values(db.users).forEach(function (u) {
           if (!Array.isArray(u.support_messages)) u.support_messages = [];
           u.support_messages.push({ id: 'M' + Date.now() + crypto.randomBytes(3).toString('hex'), from: 'admin', content: content, time: nowStr(), request_id: requestId });
+          trimmedKeys.push(...trimSupportThread(u));
         });
       }
       db.recent_admin_push_requests.push({ request_id: requestId, content_hash: crypto.createHash('sha256').update(content).digest('hex'), target: String(body.uid || 'all'), time: nowStr() });
       if (db.recent_admin_push_requests.length > 200) db.recent_admin_push_requests = db.recent_admin_push_requests.slice(-200);
       await auditAdmin('admin_push_message', body.uid || 'all', JSON.stringify({ target: body.uid ? 'single_user' : 'all_users', length: content.length, request_id: requestId }), adminUserId);
       await saveDB(db);
+      await deleteSupportAttachments(trimmedKeys);
       const auditFlush = await flushAdminAuditOutbox();
       return json({ ok: true, duplicate: false, audit_sync_pending: auditFlush.pending, msg: 'Message sent.' });
     }

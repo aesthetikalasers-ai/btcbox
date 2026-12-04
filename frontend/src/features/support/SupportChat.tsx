@@ -6,7 +6,7 @@ import { ApiError, getSupportAttachment, getSupportThread, sendSupportMessage, t
 import { useAuth } from "../../lib/auth";
 import { localeTags, useI18n } from "../../lib/i18n";
 import { SupportImage } from "./SupportImage";
-import { prepareSupportImage, SUPPORT_PHOTO_TYPES } from "./supportImage";
+import { prepareSupportImage, SUPPORT_PHOTO_TYPES } from "./prepareSupportImage";
 
 type Pending = { requestId: string; content: string; image?: SupportUpload };
 function readPending(accountKey: string, legacyKey: string): Pending | null {
