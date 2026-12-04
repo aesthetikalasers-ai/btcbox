@@ -138,7 +138,7 @@ test('sign-in and registration pages expose email, Google and wallet auth', () =
   assert.ok(authPage.includes('completePasswordRecovery'));
 });
 
-const withdrawStart = pages.indexOf('export function WithdrawPage()');
+const withdrawStart = pages.indexOf('export function WithdrawPage(');
 const withdrawEnd = pages.indexOf('export function ', withdrawStart + 30);
 const withdrawPage = pages.slice(withdrawStart, withdrawEnd > withdrawStart ? withdrawEnd : undefined);
 
@@ -244,7 +244,7 @@ test('active account and order pages clear stale snapshots before reload and aft
 });
 
 test('withdrawal, KYC and support views clear stale private records before account refresh', () => {
-  const withdrawStart = pages.indexOf('export function WithdrawPage()');
+  const withdrawStart = pages.indexOf('export function WithdrawPage(');
   const withdrawEnd = pages.indexOf('export function ', withdrawStart + 25);
   const withdraw = pages.slice(withdrawStart, withdrawEnd > withdrawStart ? withdrawEnd : undefined);
   const withdrawLoad = withdraw.slice(withdraw.indexOf('const controller=new AbortController()'));
@@ -262,11 +262,13 @@ test('withdrawal, KYC and support views clear stale private records before accou
   // The support conversation lives in SupportChat; the page component only
   // composes it, so the stale-record contract is checked against that module.
   const support = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/features/support/SupportChat.tsx'), 'utf8');
-  assert.ok(support.includes('setLoading(true);'));
-  assert.ok(support.includes('setMessages([]);'));
-  assert.ok(support.includes('setMessagesAccountKey("")'));
-  assert.ok(support.includes('pendingStorageKey'));
-  assert.ok(support.includes('currentAccountKeyRef.current !== requestAccountKey'));
+  // Switching UID remounts a fresh conversation, not a reused list tagged
+  // with a mutable email. Old reads are aborted and ignored.
+  assert.match(support, /<Conversation key=\{accountUid\} uid=\{accountUid\}/);
+  assert.match(support, /useState<SupportMessage\[\]>\(\[\]\)/);
+  assert.match(support, /useState\(true\)/);
+  assert.match(support, /if \(signal\.aborted\) return;\s*setMessages/);
+  assert.match(support, /initial\.abort\(\); background\?\.abort\(\)/);
 });
 
 

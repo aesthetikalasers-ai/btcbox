@@ -424,7 +424,7 @@ async function assertPageAtWidth(
     const list = page.getByTestId("asset-balance-list");
     await expect(list).toBeVisible();
     await expect(list.locator(":scope > div > div")).toHaveCount(3);
-    for (const coin of ["BTC", "ETH", "USDT"]) await expect(list.getByText(coin, { exact: true })).toBeVisible();
+    for (const coin of ["BTC", "ETH", "USDT"]) await expect(list.getByRole("paragraph").filter({ hasText: new RegExp("^"+coin+"$") })).toBeVisible();
     const actions = page.getByTestId("asset-primary-actions");
     await expect(actions).toBeVisible();
     const actionMetrics = await actions.evaluate((element) => {
@@ -1090,7 +1090,7 @@ test("withdrawal history shortcut brings the record list into view without submi
   });
 
   await page.goto("/withdraw");
-  const shortcut = page.getByRole("button", { name: "Withdrawal history", exact: true });
+  const shortcut = page.getByRole("link", { name: "Withdrawal history", exact: true });
   const title = page.getByRole("heading", { name: "Withdraw", exact: true });
   await expect(title).toBeInViewport();
   await expect(shortcut).toBeInViewport();
@@ -1104,8 +1104,8 @@ test("withdrawal history shortcut brings the record list into view without submi
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(history.getByText("No withdrawal history yet.", { exact: true })).toBeVisible();
-  await expect(amount).toHaveValue("10");
-  await expect(page).toHaveURL(/\/withdraw$/);
+  await expect(amount).toHaveCount(0);
+  await expect(page).toHaveURL(/\/withdraw\/history$/);
   expect(writes).toEqual([]);
 });
 
@@ -1117,13 +1117,13 @@ test("withdrawal history distinguishes an unavailable request from a successful 
     ? route.fulfill({ json: { ok: true, withdrawals: [], has_more: false, next_cursor: null } })
     : route.fulfill({ status: 503, json: { ok: false } }));
 
-  await page.goto("/withdraw");
+  await page.goto("/withdraw/history");
   const history = page.getByRole("region", { name: "Withdrawal history" });
   const empty = history.getByText("No withdrawal history yet.", { exact: true });
   const error = history.getByRole("alert");
   await expect(error).toHaveText("Withdrawal history is temporarily unavailable.");
   await expect(empty).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Withdrawal history", exact: true })).toBeEnabled();
+  await expect(page.getByRole("link", { name: "Withdrawal history", exact: true })).toBeEnabled();
 
   available = true;
   await page.clock.fastForward(5000);
@@ -1141,7 +1141,7 @@ test("withdrawal history keeps unmatched filters open to older pages @routing", 
       status: next ? "completed" : "pending",
     }], has_more: !next, next_cursor: next ? null : "test-cursor" } });
   });
-  await page.goto("/withdraw");
+  await page.goto("/withdraw/history");
   const history = page.getByRole("region", { name: "Withdrawal history" });
   await history.getByRole("combobox").selectOption("completed");
   await expect(history.getByText("No withdrawal history yet.", { exact: true })).toHaveCount(0);
@@ -1306,7 +1306,7 @@ test("@routing bank withdrawal retains its saved request until a matching record
       withdrawal_id: "fixture-bank-row", coin: "USDT", network: "BANK", status: "pending",
     } } });
   });
-  await page.goto("/withdraw");
+  await page.goto("/withdraw/bank");
   await expect.poll(() => reads).toBeGreaterThan(0);
   await expect(page.getByRole("button", { name: "Retry same request", exact: true })).toBeVisible();
   expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) || "{}").request_id, key)).toBe(id);
@@ -1490,3 +1490,130 @@ for (const route of routes.filter((item) => [
     }
   });
 }
+
+test("My account jumps to withdrawal history after the authenticated page loads @routing", async ({ page }) => {
+  await installVisualApiMocks(page);
+  const writes:string[]=[];
+  page.on("request",request=>{
+    if(new URL(request.url()).pathname.startsWith("/api/")&&request.method()!=="GET")writes.push(request.url());
+  });
+  await page.goto("/me");
+  const entry=page.getByRole("main").getByRole("link",{name:"Withdrawal history",exact:true});
+  await expect(entry).toHaveAttribute("href","/withdraw/history");
+  await entry.click();
+  await expect(page).toHaveURL(/\/withdraw\/history$/);
+  const heading=page.locator("#withdrawal-history-title");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ratio:1});
+  expect(writes).toEqual([]);
+});
+
+test("withdraw routes isolate crypto, bank, and records without sending funds @routing", async ({ page }, info) => {
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 700 });
+  await installVisualApiMocks(page);
+  await page.route("**/api/addresses", route => route.fulfill({ json: { ok: true, addresses: [
+    { id:"crypto-fixture", type:"crypto", coin:"USDT", network:"TRC20", address:"CRYPTO-TEST-ONLY" },
+    { id:"bank-fixture", type:"bank", bank_name:"Local Fake Bank", account_holder:"Example", account_number:"1234" },
+  ] } }));
+  const writes:string[]=[];
+  let formReads=0;
+  page.on("request",request=>{
+    const path=new URL(request.url()).pathname;
+    if(path.startsWith("/api/")&&request.method()!=="GET")writes.push(path);
+    if(path==="/api/addresses"||path==="/api/withdrawal/config")formReads++;
+  });
+  await page.goto("/withdraw");
+  const nav=page.getByRole("navigation",{name:"Withdraw",exact:true});
+  const bank=page.getByRole("combobox",{name:"Bank account",exact:true});
+  const asset=page.getByRole("combobox",{name:"Asset",exact:true});
+  const history=page.getByRole("region",{name:"Withdrawal history",exact:true});
+  await expect(nav.getByRole("link",{name:"Crypto withdrawal"})).toHaveAttribute("aria-current","page");
+  await expect(asset).toBeVisible();
+  await expect(bank).toHaveCount(0);
+  await expect(history).toHaveCount(0);
+  await nav.getByRole("link",{name:"Bank withdrawal",exact:true}).click();
+  await expect(page).toHaveURL(/\/withdraw\/bank$/);
+  await expect(bank).toBeVisible();
+  await expect(asset).toHaveCount(0);
+  await expect(history).toHaveCount(0);
+  const beforeHistory=formReads;
+  await nav.getByRole("link",{name:"Withdrawal history",exact:true}).click();
+  await expect(history).toBeVisible();
+  await expect(asset).toHaveCount(0);
+  await expect(bank).toHaveCount(0);
+  await expect(page.getByLabel("Fund password",{exact:true})).toHaveCount(0);
+  expect(formReads).toBe(beforeHistory);
+  await page.goto("/withdraw#withdrawal-history");
+  await expect(page).toHaveURL(/\/withdraw\/history$/);
+  await expect(history).toBeVisible();
+  expect(formReads).toBe(beforeHistory);
+  expect(writes).toEqual([]);
+});
+
+test("connected customer journey keeps context from Markets to accounts and help", async ({page},info) => {
+  const phone=info.project.name==="mobile-chromium";
+  const width=phone?390:1440;
+  await page.setViewportSize({width,height:phone?750:900});
+  await installVisualApiMocks(page);
+  await page.route("**/api/market",route=>{
+    const ts=Math.floor(Date.now()/1000);
+    return route.fulfill({json:{ok:true,markets:[
+      {sym:"BTC",price:65150,chg:1,high:66000,low:64000,vol:"500000",source:"provider"},
+      {sym:"ETH",price:3204,chg:-.8,high:3400,low:3100,vol:"300000",source:"provider"},
+    ],data:{BTC:{ts,source:"provider"},ETH:{ts,source:"provider"}}}});
+  });
+  await page.route("**/api/support/faq",route=>route.fulfill({json:{ok:true,entries:[{id:"journey-faq",question:"Where is my withdrawal record?",answer:"Find it in Withdrawal history.",order:1}]}}));
+  await page.route("**/api/support/messages",route=>route.fulfill({json:{ok:true,messages:[{id:"journey-reply",from:"admin",content:"Synthetic conversation",time:"2026-11-03T00:00:00Z"}]}}));
+  const mutations:string[]=[];
+  page.on("request",request=>{
+    const path=new URL(request.url()).pathname;
+    if(path.startsWith("/api/")&&request.method()!=="GET")mutations.push(path);
+  });
+  const checkWidth=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  const visibleLink=(name:string)=>page.getByRole("link",{name,exact:true}).filter({visible:true}).first();
+  const main=page.getByRole("main");
+  await page.goto("/home");
+  const nav=phone?page.getByRole("navigation",{name:"Primary navigation"}):page.getByRole("banner");
+  await nav.getByRole("link",{name:"Markets",exact:true}).click();
+  const search=main.getByRole("searchbox",{name:"Search symbol"});
+  await search.fill("ETH/USDT");
+  const market=page.getByTestId(phone?"mobile-market-list":"desktop-market-table");
+  await expect(market.getByText("3,204.00",{exact:true})).toBeVisible();
+  await checkWidth();
+  await page.getByRole("banner").getByRole("link",{name:"Support",exact:true}).click();
+  await expect(main.getByRole("log",{name:"Your conversation"}).getByText("Synthetic conversation")).toBeVisible();
+  await main.getByRole("link",{name:"Frequently asked questions",exact:true}).click();
+  await expect(main.getByRole("log",{name:"Your conversation"})).toHaveCount(0);
+  await main.getByRole("button",{name:"Where is my withdrawal record?"}).click();
+  await expect(main.getByText("Find it in Withdrawal history.")).toBeVisible();
+  await main.getByRole("link",{name:"Trust centre",exact:true}).click();
+  await page.getByRole("link",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/support\/help$/);
+  await main.getByRole("link",{name:"Back",exact:true}).click();
+  await main.getByRole("button",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/markets\?q=/);
+  await expect(search).toHaveValue("ETH/USDT");
+  await market.locator('a[href="/trade/ETHUSDT"]').first().click();
+  await expect(page).toHaveURL(/\/trade\/ETHUSDT$/);
+  await visibleLink("Assets").click();
+  const total=main.getByRole("region",{name:"Estimated total value"});
+  await expect(total.getByText("15,525",{exact:true})).toBeVisible();
+  const hide=total.getByRole("button",{name:"Toggle balance visibility"});
+  await hide.click();
+  await total.getByRole("link",{name:"Withdraw",exact:true}).click();
+  const tabs=main.getByRole("navigation",{name:"Withdraw",exact:true});
+  await tabs.getByRole("link",{name:"Withdrawal history",exact:true}).click();
+  await expect(main.getByRole("region",{name:"Withdrawal history"})).toBeVisible();
+  await main.getByRole("link",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/assets$/);
+  await expect(hide).toHaveAttribute("aria-pressed","true");
+  const profile=phone?nav.getByRole("link",{name:"My",exact:true}):page.getByRole("banner").locator('a[href="/me"]');
+  await profile.click();
+  await expect(main.getByRole("heading",{name:"My account",exact:true})).toBeVisible();
+  await main.getByRole("link",{name:"Withdrawal history",exact:true}).click();
+  await expect(main.locator("#withdrawal-history-title")).toBeVisible();
+  await main.getByRole("link",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await checkWidth();
+  expect(mutations).toEqual([]);
+});

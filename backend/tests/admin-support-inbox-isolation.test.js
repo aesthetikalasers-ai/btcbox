@@ -14,7 +14,7 @@ test('customer support history marks only the last admin message actually return
   const route = api.slice(start, end);
   assert.ok(route.includes('const lastVisibleAdminMessage = messages.slice().reverse().find'));
   assert.ok(route.includes('await markSupportConversationRead(user.uid, lastVisibleAdminMessage)'));
-  assert.ok(route.includes('return json({ ok: true, messages: messages })'));
+  assert.match(route, /return json\(\{\s*ok: true, messages: messages,/);
   assert.doesNotMatch(route, /saveDB\(db\)|last_read_chat_at/);
 });
 

@@ -1,245 +1,223 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Headset, Send } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Paperclip, Send, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
-import { getSupportMessages, sendSupportMessage, type SupportMessage } from "../../lib/api";
+import { Card } from "../../components/ui/card";
+import { ApiError, getSupportAttachment, getSupportThread, sendSupportMessage, type SupportMessage, type SupportUpload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { localeTags, useI18n } from "../../lib/i18n";
+import { SupportImage } from "./SupportImage";
+import { prepareSupportImage, SUPPORT_PHOTO_TYPES } from "./supportImage";
 
-/**
- * Customer support conversation.
- *
- * History, pending sends and in-flight responses are scoped to the signed-in
- * account. A retry keeps the same request ID and exact message body across a
- * page refresh, while account changes immediately hide the previous thread.
- */
-export function SupportChat() {
+type Pending = { requestId: string; content: string; image?: SupportUpload };
+function readPending(accountKey: string, legacyKey: string): Pending | null {
+  try {
+    const saved = window.sessionStorage.getItem(accountKey);
+    const legacy = !saved && legacyKey ? window.sessionStorage.getItem(legacyKey) : null;
+    if (!saved && !legacy) return null;
+    const entry = JSON.parse(saved || legacy || "") as { request_id?: unknown; content?: unknown };
+    if (typeof entry.request_id !== "string" || !/^[A-Za-z0-9_-]{16,100}$/.test(entry.request_id) ||
+      typeof entry.content !== "string" || !entry.content.trim() || entry.content.length > 2000) return null;
+    if (legacy && legacyKey) {
+      try {
+        window.sessionStorage.setItem(accountKey, legacy);
+        window.sessionStorage.removeItem(legacyKey);
+      } catch { /* Restore in memory even when moving the prior pending item fails. */ }
+    }
+    return { requestId: entry.request_id, content: entry.content };
+  } catch { return null; }
+}
+
+export function SupportChat({ standalone = false }: { standalone?: boolean }) {
+  const { status, email, accountUid } = useAuth();
+  if (status !== "authenticated" || !accountUid) return null;
+  return <Conversation key={accountUid} uid={accountUid} email={email} standalone={standalone} />;
+}
+
+function Conversation({ uid, email, standalone }: { uid: string; email: string; standalone: boolean }) {
   const { t, language } = useI18n();
-  const { status, email } = useAuth();
+  const accountKey = "btcbox.support.pending.v2." + uid;
+  const legacyKey = email.trim() ? "btcbox.support.pending.v1." + email.trim().toLowerCase() : "";
   const [messages, setMessages] = useState<SupportMessage[]>([]);
-  const [messagesAccountKey, setMessagesAccountKey] = useState("");
-  const [loading, setLoading] = useState(status === "authenticated");
-  const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [readError, setReadError] = useState("");
   const [reload, setReload] = useState(0);
   const [draft, setDraft] = useState("");
+  const [image, setImage] = useState<SupportUpload>();
+  const [preparing, setPreparing] = useState(false);
+  const [photoLimit, setPhotoLimit] = useState(0);
   const [sending, setSending] = useState(false);
-  const [pendingRequestId, setPendingRequestId] = useState("");
-  const [pendingRequestContent, setPendingRequestContent] = useState("");
-  const [pendingRequestAccountKey, setPendingRequestAccountKey] = useState("");
+  const [pending, setPending] = useState<Pending | null>(() => readPending(accountKey, legacyKey));
   const [sendError, setSendError] = useState("");
-  const [sendMessage, setSendMessage] = useState("");
-  const listRef = useRef<HTMLDivElement>(null);
-  const currentAccountKeyRef = useRef("");
-
-  const pendingStorageKey = status === "authenticated" && email.trim()
-    ? "btcbox.support.pending.v1." + email.trim().toLowerCase()
-    : "";
-  currentAccountKeyRef.current = pendingStorageKey;
-
+  const list = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const alive = useRef(true);
+  const sendingLock = useRef(false);
+  const photoLock = useRef(false);
   useEffect(() => {
-    if (status !== "authenticated" || !pendingStorageKey) {
-      setLoading(false);
-      setMessages([]);
-      setMessagesAccountKey("");
-      setPendingRequestId("");
-      setPendingRequestContent("");
-      setPendingRequestAccountKey("");
-      setSending(false);
-      return;
-    }
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, [uid]);
 
-    const requestAccountKey = pendingStorageKey;
-    const controller = new AbortController();
-    setLoading(true);
-    setMessages([]);
-    setMessagesAccountKey("");
-    setError("");
-    setSendError("");
-    setSendMessage("");
-    setSending(false);
-
+  const read = useCallback(async (signal: AbortSignal, foreground: boolean) => {
     try {
-      const raw = window.sessionStorage.getItem(pendingStorageKey);
-      if (raw) {
-        const pending = JSON.parse(raw) as { request_id?: unknown; content?: unknown };
-        if (
-          typeof pending.request_id === "string" &&
-          /^[A-Za-z0-9_-]{16,100}$/.test(pending.request_id) &&
-          typeof pending.content === "string" &&
-          pending.content.trim().length > 0 &&
-          pending.content.length <= 2000
-        ) {
-          setPendingRequestId(pending.request_id);
-          setPendingRequestContent(pending.content);
-          setPendingRequestAccountKey(pendingStorageKey);
-        } else {
-          window.sessionStorage.removeItem(pendingStorageKey);
-          setPendingRequestId("");
-          setPendingRequestContent("");
-          setPendingRequestAccountKey("");
-        }
-      } else {
-        setPendingRequestId("");
-        setPendingRequestContent("");
-        setPendingRequestAccountKey("");
-      }
-    } catch {
-      setError("A pending support message could not be restored. Please check the conversation before sending again.");
+      const thread = await getSupportThread(signal);
+      if (signal.aborted) return;
+      setMessages(thread.messages);
+      setReadError("");
+      setPhotoLimit(thread.attachmentMaxBytes);
+    } catch (reason) {
+      if (signal.aborted) return;
+      if (foreground) setReadError(reason instanceof Error ? reason.message : "Unable to reach BTCBOX support. Please try again.");
+    } finally {
+      if (foreground && !signal.aborted) setInitialLoading(false);
     }
-
-    getSupportMessages(controller.signal).then(list => {
-      if (!controller.signal.aborted && currentAccountKeyRef.current === requestAccountKey) {
-        setMessages(list);
-        setMessagesAccountKey(requestAccountKey);
-        setError("");
-      }
-    }).catch((reason: unknown) => {
-      if (reason instanceof Error && reason.name === "AbortError") return;
-      if (!controller.signal.aborted && currentAccountKeyRef.current === requestAccountKey) {
-        setMessages([]);
-        setMessagesAccountKey(requestAccountKey);
-        setError(reason instanceof Error ? reason.message : "Support conversation is temporarily unavailable.");
-      }
-    }).finally(() => {
-      if (!controller.signal.aborted && currentAccountKeyRef.current === requestAccountKey) setLoading(false);
-    });
-    return () => controller.abort();
-  }, [status, email, reload, pendingStorageKey]);
+  }, []);
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
+    const initial = new AbortController();
+    let background: AbortController | undefined;
+    void read(initial.signal, true);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || sendingLock.current || (background && !background.signal.aborted)) return;
+      const controller = new AbortController();
+      background = controller;
+      void read(controller.signal, false).finally(() => { if (background === controller) background = undefined; });
+    }, 30_000);
+    return () => { initial.abort(); background?.abort(); window.clearInterval(timer); };
+  }, [read, reload]);
+
+  useEffect(() => {
+    if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [messages]);
 
-  // Poll for staff replies while the current customer's conversation is open.
-  useEffect(() => {
-    if (status !== "authenticated" || !pendingStorageKey) return;
-    const timer = window.setInterval(() => setReload(n => n + 1), 30_000);
-    return () => window.clearInterval(timer);
-  }, [status, pendingStorageKey]);
-
-  const send = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (sending) return;
-    const requestAccountKey = pendingStorageKey;
-    if (status !== "authenticated" || !requestAccountKey) {
-      setSendError("Sign in to send a support message.");
-      return;
-    }
-
-    const hasPending = pendingRequestAccountKey === requestAccountKey && !!pendingRequestId;
-    const message = hasPending ? pendingRequestContent : draft.trim();
-    if (!message) return;
-
-    let requestId = hasPending ? pendingRequestId : "";
-    if (!requestId) {
-      try { requestId = window.crypto.randomUUID(); }
-      catch {
-        setSendError("Secure request IDs are unavailable in this browser. No message was sent.");
-        return;
-      }
-    }
-
+  async function choose(file: File | undefined) {
+    if (!file || !photoLimit || pending || photoLock.current || sendingLock.current) return;
+    photoLock.current = true;
+    setPreparing(true);
+    setSendError("");
     try {
-      window.sessionStorage.setItem(pendingStorageKey, JSON.stringify({ request_id: requestId, content: message }));
+      const ready = await prepareSupportImage(file, photoLimit);
+      if (alive.current) setImage(ready);
     } catch {
-      setSendError("This browser cannot safely retain the pending message. No message was sent.");
-      return;
+      if (alive.current) setSendError("Choose a JPEG, PNG or WebP image under 8 MB.");
+    } finally {
+      photoLock.current = false;
+      if (alive.current) setPreparing(false);
     }
+  }
 
-    setPendingRequestId(requestId);
-    setPendingRequestContent(message);
-    setPendingRequestAccountKey(requestAccountKey);
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sendingLock.current || photoLock.current) return;
+    const content = pending ? pending.content : draft.trim();
+    const attachment = pending ? pending.image : image;
+    if (!content && !attachment) return;
+    let requestId: string;
+    try { requestId = pending?.requestId || window.crypto.randomUUID(); }
+    catch { setSendError("Unable to reach BTCBOX support. Please try again."); return; }
+    // Keep legacy text retries restorable; do not persist customer images in browser storage.
+    if (!attachment) {
+      try { window.sessionStorage.setItem(accountKey, JSON.stringify({ request_id: requestId, content })); }
+      catch { /* This tab can still retry the same in-memory request. */ }
+    }
+    sendingLock.current = true;
+    setPending({ requestId, content, image: attachment });
     setSending(true);
     setSendError("");
-    setSendMessage("");
-
     try {
-      const result = await sendSupportMessage(message, requestId);
-      try { window.sessionStorage.removeItem(pendingStorageKey); } catch { /* Keep the in-memory result; a stale entry is idempotent. */ }
-      if (currentAccountKeyRef.current !== requestAccountKey) return;
-
+      const result = await sendSupportMessage(content, requestId, attachment);
+      try {
+        window.sessionStorage.removeItem(accountKey);
+        if (legacyKey) window.sessionStorage.removeItem(legacyKey);
+      } catch { /* The same request identifier makes a restored send idempotent. */ }
+      if (!alive.current) return;
       setDraft("");
-      setPendingRequestId("");
-      setPendingRequestContent("");
-      setPendingRequestAccountKey("");
-      setMessagesAccountKey(requestAccountKey);
-      if (!result.duplicate) {
-        setMessages(current => [...current, {
-          id: result.message_id || requestId,
-          from: "user",
-          content: message,
-          time: result.time || new Date().toISOString(),
+      setImage(undefined);
+      setPending(null);
+      follow.current = true;
+      if (!result.duplicate && !attachment && result.message_id) {
+        const id = result.message_id;
+        setMessages(current => current.some(item => item.id === id) ? current : [...current, {
+          id, content, from: "user", time: result.time || new Date().toISOString(),
         }]);
       }
-      setSendMessage(result.duplicate ? t("Your message was already received.") : t("Message sent."));
-      setReload(n => n + 1);
+      // The server snapshot is used for attachments and for duplicate acknowledgments.
+      setReload(value => value + 1);
     } catch (reason) {
-      if (currentAccountKeyRef.current === requestAccountKey) {
-        setSendError(reason instanceof Error ? reason.message : "Your message could not be sent.");
+      if (!alive.current) return;
+      if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500 && reason.status !== 409) {
+        // The server definitively did not accept this request. Allow correction and a new send.
+        try {
+          window.sessionStorage.removeItem(accountKey);
+          if (legacyKey) window.sessionStorage.removeItem(legacyKey);
+        } catch { /* Keep UI correction available. */ }
+        setDraft(content);
+        setImage(attachment);
+        setPending(null);
       }
+      setSendError(reason instanceof Error ? reason.message : "Unable to reach BTCBOX support. Please try again.");
     } finally {
-      if (currentAccountKeyRef.current === requestAccountKey) setSending(false);
+      sendingLock.current = false;
+      if (alive.current) setSending(false);
     }
-  };
+  }
 
-  const visibleMessages = messagesAccountKey !== pendingStorageKey ? [] : messages;
-  const date = (raw?: string) => {
-    if (!raw) return "—";
+  function date(raw: string) {
     const parsed = new Date(raw);
     return Number.isNaN(parsed.getTime()) ? raw : parsed.toLocaleString(localeTags[language]);
-  };
+  }
+  const chosen = pending ? pending.image : image;
 
   return (
-    <Card className="self-start overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] lg:sticky lg:top-6">
-      <CardHeader className="border-b border-brand-border bg-brand-surface-2/60">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent">
-            <Headset className="h-5 w-5" />
-          </span>
-          <div>
-            <CardTitle>{t("Your conversation")}</CardTitle>
-            <CardDescription>{t("Ask about deposits, withdrawals, verification, or account issues.")}</CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 p-4">
-        {loading ? <p role="status" className="text-sm text-brand-text-muted">{t("Loading…")}</p> : null}
-        {error ? <p role="alert" className="text-sm text-brand-danger">{t(error)}</p> : null}
-        <div ref={listRef} className="max-h-72 space-y-2 overflow-y-auto pr-1">
-          {visibleMessages.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-brand-border p-4 text-sm text-brand-text-muted">
-              {t("No messages yet. Start a conversation below.")}
-            </p>
-          ) : visibleMessages.map(item => (
-            <div key={item.id} className={`flex ${item.from === "user" ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${item.from === "user" ? "bg-brand-accent/15 text-brand-text" : "bg-brand-surface-2 text-brand-text-secondary"}`}>
-                <p className="whitespace-pre-wrap break-words">{item.content}</p>
-                <p className="mt-1 text-[10px] text-brand-text-muted">{date(item.time)}</p>
-              </div>
+    <Card className={standalone ? "flex min-h-0 flex-1 flex-col overflow-hidden border-brand-border bg-brand-surface" : "overflow-hidden border-brand-border bg-brand-surface"}>
+      <div ref={list} role="log" aria-label={t("Your conversation")}
+        onScroll={event => { const panel = event.currentTarget; follow.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 100; }}
+        className={`min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-5 ${standalone ? "flex-1" : "max-h-72"}`}>
+        {initialLoading ? <p role="status" className="px-1 text-sm text-brand-text-muted">{t("Loading…")}</p> : null}
+        {readError ? <div className="flex flex-wrap items-center gap-2 px-1 text-sm"><span role="alert" className="text-brand-danger">{t(readError)}</span><Button type="button" size="sm" variant="outline" onClick={() => setReload(value => value + 1)}>{t("Try again")}</Button></div> : null}
+        {!initialLoading && !readError && messages.length === 0 ? <p className="px-1 pt-2 text-sm text-brand-text-muted">{t("No messages yet. Start a conversation below.")}</p> : null}
+        {messages.map(item => (
+          <div key={item.id} className={`flex ${item.from === "user" ? "justify-end" : "justify-start"}`}>
+            <div className={`min-w-0 max-w-[88%] rounded-xl px-3 py-2 text-sm sm:max-w-[75%] ${item.from === "user" ? "bg-brand-accent/15 text-brand-text" : "bg-brand-surface-2 text-brand-text-secondary"}`}>
+              {item.attachment ? <SupportImage load={signal => getSupportAttachment(item.id, signal)} /> : null}
+              {item.content ? <p className="whitespace-pre-wrap break-words">{item.content}</p> : null}
+              <p className="mt-1 text-[10px] text-brand-text-muted">{date(item.time)}</p>
             </div>
-          ))}
-        </div>
-        <form onSubmit={send} className="space-y-2">
-          <textarea
-            value={pendingRequestAccountKey === pendingStorageKey && pendingRequestId ? pendingRequestContent : draft}
-            onChange={event => setDraft(event.target.value)}
-            disabled={sending || (pendingRequestAccountKey === pendingStorageKey && !!pendingRequestId)}
-            maxLength={2000}
-            rows={3}
-            placeholder={t("Type your message (1–2,000 characters)")}
-            className="w-full resize-none rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-2 text-sm text-brand-text outline-none transition-colors placeholder:text-brand-text-muted focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/15"
-          />
-          {sendError ? <p role="alert" className="text-sm text-brand-danger">{sendError}</p> : null}
-          {sendMessage ? <p role="status" className="text-sm text-brand-success">{sendMessage}</p> : null}
-          <div className="flex items-center justify-end">
-            <span className="text-[11px] tabular-nums text-brand-text-muted">{draft.length}/2000</span>
           </div>
-          <Button type="submit" disabled={sending || (!draft.trim() && !(pendingRequestAccountKey === pendingStorageKey && pendingRequestId))} className="min-h-11 w-full">
-            <Send className="mr-2 h-4 w-4" />
-            {sending ? t("Sending…") : pendingRequestAccountKey === pendingStorageKey && pendingRequestId ? t("Retry same request") : t("Send message")}
+        ))}
+      </div>
+      <form onSubmit={send} className="shrink-0 space-y-2 border-t border-brand-border bg-brand-surface p-3 sm:px-4">
+        {chosen ? <div className="flex items-center gap-2 text-sm"><img src={"data:"+chosen.mime_type+";base64,"+chosen.data_base64} alt="" className="h-14 w-14 rounded-md border border-brand-border object-cover" /><span>{t("Photo attachment")}</span>
+          {!pending && <Button type="button" size="sm" variant="ghost" className="min-h-11" aria-label={t("Remove photo")} onClick={() => setImage(undefined)}><X className="h-4 w-4" aria-hidden="true" /></Button>}
+        </div> : null}
+        {sendError ? <p role="alert" className="break-words text-sm text-brand-danger">{t(sendError)}</p> : null}
+        <div className="flex items-end gap-2">
+          {photoLimit > 0 && !pending ? <label className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-brand-border text-brand-text-muted hover:text-brand-text focus-within:ring-2 focus-within:ring-brand-accent/60 has-disabled:cursor-default has-disabled:opacity-50">
+            <Paperclip className="h-5 w-5" aria-hidden="true" />
+            <input type="file" aria-label={t("Attach photo")} className="sr-only" accept={SUPPORT_PHOTO_TYPES} disabled={sending || preparing} onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              void choose(file);
+            }} />
+          </label> : null}
+          <textarea value={pending?.content ?? draft} onChange={event => setDraft(event.target.value)} disabled={sending || !!pending}
+            onPaste={event => {
+              if (!photoLimit || pending || sending || preparing) return;
+              const screenshot = Array.from(event.clipboardData.files).find(file => SUPPORT_PHOTO_TYPES.split(",").includes(file.type));
+              if (screenshot) {
+                event.preventDefault();
+                void choose(screenshot);
+              }
+            }}
+            maxLength={2000} rows={2} aria-label={t("Type your message (1–2,000 characters)")} placeholder={t("Type your message (1–2,000 characters)")}
+            className="min-w-0 flex-1 resize-none rounded-lg border border-brand-border bg-brand-surface-2 px-3 py-2 text-sm text-brand-text outline-none placeholder:text-brand-text-muted focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/15" />
+          <Button type="submit" aria-label={sending ? t("Sending…") : pending ? t("Retry same request") : t("Send message")}
+            disabled={sending || preparing || !(pending || draft.trim() || image)} className="min-h-11 min-w-11 shrink-0 gap-2 px-2.5 sm:px-3">
+            <Send className="h-4 w-4" aria-hidden="true" />
+            <span className={pending ? "" : "hidden sm:inline"}>{sending ? t("Sending…") : pending ? t("Retry") : t("Send message")}</span>
           </Button>
-        </form>
-      </CardContent>
+        </div>
+      </form>
     </Card>
   );
 }

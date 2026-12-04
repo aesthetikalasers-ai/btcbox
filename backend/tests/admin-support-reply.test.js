@@ -22,11 +22,13 @@ test('admin support replies are permission-gated, persisted, audited and idempot
     'body.request_id', 'SUPPORT_REPLY_IDEMPOTENCY_CONFLICT',
     "from: 'admin'", 'admin_id: adminUserId',
     "auditAdmin('support_reply'", 'await saveDB(db)',
-    'await flushAdminAuditOutbox()', 'slice(-500)'
+    'await flushAdminAuditOutbox()', 'trimSupportThread(target)'
   ]) assert.ok(route.includes(contract), 'missing support reply contract: ' + contract);
   assert.ok(client.includes('admin/support/reply'));
   assert.ok(client.includes('request_id: requestId'));
-  assert.ok(admin.includes('supportReplyRequestIds'));
+  assert.ok(admin.includes('saveSupportReplyIntents(window.sessionStorage, replyOwner, next)'));
+  assert.ok(admin.includes('loadSupportReplyIntents(window.sessionStorage, replyOwner)'));
+  assert.ok(admin.includes('row.reply_request_id === intent.requestId'));
   assert.ok(admin.includes('adminReplySupport(token, uid, content, requestId)'));
 });
 
@@ -39,4 +41,14 @@ test('confirmed support reply is not reported as failed when the conversation re
   assert.match(handler, /const successMessage = \[/);
   assert.match(handler, /result\.audit_sync_pending \?/);
   assert.match(handler, /setError\(successMessage \+ " The conversation could not refresh\./);
+});
+
+test('admin support history exposes reconciliation IDs only to the author on the administrator path', () => {
+  const start = api.indexOf("if (sub === 'support/messages' && method === 'GET')");
+  const end = api.indexOf('// ---------- Admin: help centre', start);
+  const inbox = api.slice(start, end);
+  assert.match(inbox, /m\.from === 'admin' && String\(m\.admin_id \|\| ''\) === String\(adminUserId\)/);
+  assert.ok(inbox.includes('reply_request_id: String(m.request_id)'));
+  // Do not add request IDs to any customer response.
+  assert.ok(!api.slice(0, start).includes('reply_request_id: String(m.request_id)'));
 });

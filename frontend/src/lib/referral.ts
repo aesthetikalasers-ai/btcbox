@@ -4,8 +4,8 @@ import { ApiError } from "./api";
  * Referral / rewards data access.
  *
  * This module is the single seam between the referral UI and the backend. The
- * backend contract is not live yet, so every reader below has exactly two
- * honest outcomes:
+ * backend contract is not live yet. Keep an explicitly disabled programme
+ * separate from temporary read failures:
  *
  *   1. The endpoint answers -> validated data is returned unchanged.
  *   2. The endpoint is not available -> an explicit, *empty* result with
@@ -99,30 +99,19 @@ function normalizeRecord(raw: unknown): ReferralCommissionRecord | null {
 
 /** Reads one authenticated referral endpoint, treating "not enabled" as an empty state. */
 async function readReferralEndpoint<T>(path: string, signal?: AbortSignal): Promise<T | null> {
-  try {
-    const response = await fetch(`/api/${path}`, {
-      method: "GET",
-      credentials: "include",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      ...(signal ? { signal } : {}),
-    });
-    // The programme is simply not enabled for this account yet.
-    if (response.status === 404 || response.status === 501) return null;
-    if (!response.ok) return null;
-    const payload = (await response.json().catch(() => null)) as
-      (T & { ok?: boolean; available?: boolean; code?: string }) | null;
-    // The endpoint may also answer 200 while the programme is still closed. A
-    // capability refusal must reach the honest empty state, never a half-built
-    // profile that a customer could mistake for live reward data.
-    if (!payload || payload.ok === false || payload.available === false) return null;
-    if (typeof payload.code === "string" && payload.code.startsWith("REFERRAL_NOT_ENABLED")) return null;
-    return payload as T;
-  } catch (reason) {
-    // A caller-initiated abort must propagate; anything else degrades to "not available".
-    if (reason instanceof Error && reason.name === "AbortError") throw reason;
-    return null;
+  const response = await fetch("/api/"+path, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (isRecord(payload) && (payload.code === "REFERRAL_NOT_ENABLED" || (response.ok && payload.available === false))) return null;
+  if (!response.ok || !isRecord(payload) || payload.ok !== true) {
+    throw new ApiError("Reward information is temporarily unavailable.", response.ok ? 502 : response.status, "REFERRAL_READ_FAILED");
   }
+  return payload as T;
 }
 
 /**
@@ -133,13 +122,10 @@ async function readReferralEndpoint<T>(path: string, signal?: AbortSignal): Prom
  * surface instead of fake numbers.
  */
 export async function getReferralData(signal?: AbortSignal): Promise<ReferralData> {
-  const [overviewPayload, recordsPayload] = await Promise.all([
-    readReferralEndpoint<{ ok?: boolean; profile?: unknown }>("referral/profile", signal),
-    readReferralEndpoint<{ ok?: boolean; records?: unknown }>("referral/commissions", signal),
-  ]);
-
-  const profile = isRecord(overviewPayload) && isRecord(overviewPayload.profile) ? overviewPayload.profile : null;
-  if (!profile) return { overview: NOT_AVAILABLE, records: [] };
+  const overviewPayload = await readReferralEndpoint<{ ok: true; profile?: unknown }>("referral/profile", signal);
+  if (!overviewPayload) return { overview: NOT_AVAILABLE, records: [] };
+  const profile = overviewPayload.profile;
+  if (!isRecord(profile)) throw new ApiError("Reward information is temporarily unavailable.", 502, "REFERRAL_READ_FAILED");
 
   const overview: ReferralOverview = {
     available: true,
@@ -152,10 +138,9 @@ export async function getReferralData(signal?: AbortSignal): Promise<ReferralDat
     asset: stringOrUndefined(profile.asset) ?? stringOrUndefined(profile.symbol),
   };
 
-  const rawRecords = recordsPayload && isRecord(recordsPayload) && Array.isArray(recordsPayload.records)
-    ? recordsPayload.records
-    : [];
-  const records = rawRecords.map(normalizeRecord).filter((row): row is ReferralCommissionRecord => row !== null);
+  const recordsPayload = await readReferralEndpoint<{ ok: true; records?: unknown }>("referral/commissions", signal);
+  if (!Array.isArray(recordsPayload?.records)) throw new ApiError("Reward information is temporarily unavailable.", 502, "REFERRAL_READ_FAILED");
+  const records = recordsPayload.records.map(normalizeRecord).filter((row): row is ReferralCommissionRecord => row !== null);
 
   return { overview, records };
 }

@@ -15,11 +15,20 @@ test('bank payout creation accepts IBAN or local account number without forcing 
   const end = api.indexOf('// Address book is immutable', start);
   assert.ok(start >= 0 && end > start);
   const route = api.slice(start, end);
-  assert.ok(route.includes('(!account && !iban)'));
-  assert.ok(route.includes('validIban'));
-  assert.ok(route.includes('isValidIban(iban)'));
-  assert.ok(route.includes('(routing && !/^\\d{9}$/'));
-  assert.ok(!route.includes('!bankAddress'));
+  const validatorStart = api.indexOf('function newPayoutAddress(');
+  const validatorEnd = api.indexOf('function isValidWithdrawalAddress(', validatorStart);
+  assert.ok(validatorStart >= 0 && validatorEnd > validatorStart);
+  const validator = api.slice(validatorStart, validatorEnd);
+  assert.ok(route.includes('newPayoutAddress(body, db.withdrawal_networks)'));
+  const adminStart = api.indexOf("if (sub === 'address/create' && (method");
+  const adminEnd = api.indexOf("if (sub === 'address/manage'", adminStart);
+  assert.ok(adminStart >= 0 && adminEnd > adminStart);
+  assert.ok(api.slice(adminStart, adminEnd).includes('newPayoutAddress(body, db.withdrawal_networks)'));
+  assert.ok(validator.includes('(!account && !iban)'));
+  assert.ok(validator.includes('validIban'));
+  assert.ok(validator.includes('isValidIban(iban)'));
+  assert.ok(validator.includes('(routing && !/^\\d{9}$/'));
+  assert.ok(!validator.includes('!bankAddress'));
 });
 
 test('customer bank account identifiers are masked and customer records remain immutable', () => {

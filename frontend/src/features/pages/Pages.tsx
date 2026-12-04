@@ -1,16 +1,17 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { AuthRestoreState } from "../../components/AuthRestoreState";
 import { multiplyDecimalStrings, multiplyDecimalStringsCeil, addDecimalStrings, divideDecimalStrings, compareDecimalStrings, isDecimalMultipleOfStep, addDecimalStep, floorDecimalToStep, roundDecimalToStep } from "../../lib/decimal";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { RefreshCw, Landmark, TrendingUp, TrendingDown, Clock3, ShieldAlert, ChevronRight, ChevronDown, ChevronsLeft, ChevronsRight, KeyRound, Copy, Check, Plus, Minus, History, WifiOff, Search } from "lucide-react";
 import { ApiError, getAccount, getOrders, getMarkets, getSpotMarketPairs, getKlines, getOrderBook, getUsdtUsdRate, getTradingStatus, submitSpotOrder, cancelSpotOrder, getDepositAddress, getSavedCryptoAddresses, getWithdrawalConfig, getWithdrawalHistoryPage, hasRecordedWithdrawal, submitWithdrawal, getInternalConversionQuote, submitInternalConversion, getEarnCatalog, submitEarnAction, getSupportUnread, getPublicConfig, submitBankWithdrawal, type EarnProduct, type EarnPosition, type SavedCryptoAddress, type BankAddress, type AccountBalance, type AccountSnapshot, type DepositRecord, type OrderRecord, type MarketTicker, type SpotMarketPair, type MarketCandle, type OrderBookSnapshot, type TradingStatus, type WithdrawalConfig, type WithdrawalRecord, submitKyc } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { supportReturnPath } from "../../lib/supportNavigation";
 import { DEV_ACCOUNT_PLACEHOLDER, DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAccess";
 import { useAuthDialog } from "../../lib/auth-dialog";
 import { ChartDrawer } from "../trade/ChartDrawer";
 
-import { ArrowUpRight, ArrowDownToLine, ArrowUpFromLine, LockKeyhole, Wallet, ChartNoAxesCombined, ArrowLeftRight, Sprout, BadgeCheck, ShieldCheck, Headset, Columns2, Gift, Rocket } from "lucide-react";
+import { ArrowUpRight, ArrowDownToLine, ArrowUpFromLine, LockKeyhole, Wallet, ChartNoAxesCombined, ArrowLeftRight, Sprout, BadgeCheck, ShieldCheck, Headset, Columns2, Gift, Rocket, UserRound } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
@@ -23,6 +24,7 @@ import { PriceBadge } from "../../components/ui/PriceBadge";
 import { CandlestickSeries, ColorType, createChart, type UTCTimestamp, type IChartApi, type IPriceLine, type ISeriesApi } from "lightweight-charts";
 import { TradeProductNav } from "../trade/TradeProductNav";
 import { MarketPickerDialog } from "../trade/MarketPickerDialog";
+import { normalizeMarketQuery, positiveQuoteTurnover } from "../../lib/marketPairPresentation";
 import { OrderConfirmDialog, type OrderPreview } from "../trade/OrderConfirmDialog";
 import { priceDeviationPct, shouldConfirmOrder } from "../trade/orderConfirmPolicy";
 import { useMarketStreamEvent } from "../../lib/useMarketStreamEvent";
@@ -80,6 +82,25 @@ function conversionFailure(reason: unknown, fallbackKey: string) {
   const match = CONVERSION_FAILURE_KEYS.find(([candidate]) => candidate === code);
   return match ? match[1] : localizedFailure(reason, fallbackKey);
 }
+const myAccountRow = "flex min-h-12 min-w-0 items-center gap-2.5 px-1 py-1.5 transition-colors hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60";
+
+type MyAccountLink = {
+ title:string; to:string; icon:typeof Headset; detail?:string; attention?:boolean; unread?:number; quick?:boolean;
+};
+function MyAccountRow({title,to,icon:Icon,detail,attention,unread=0,quick=false}:MyAccountLink){
+ const {t}=useI18n();
+ const accented=quick||to==="/support"||to==="/rewards";
+ return <Link to={to} state={to==="/rewards"||to==="/withdraw/history"?{from:"/me"}:undefined} className={myAccountRow+(quick?" my-account-shortcut":"")}>
+  <span aria-hidden="true" data-account-icon={accented?to:undefined} className={"grid size-9 shrink-0 place-items-center rounded-[10px] "+(accented?"bg-brand-accent/10 text-brand-accent":"text-brand-text-secondary")}><Icon className="size-[18px]" strokeWidth={1.75}/></span>
+  <span className="flex min-w-0 flex-1 flex-col gap-0.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2">
+   <span className="min-w-0 text-sm font-medium text-brand-text [overflow-wrap:anywhere]">{t(title)}</span>
+   {detail?<span className={`min-w-0 text-xs [overflow-wrap:anywhere] min-[380px]:max-w-[43%] min-[380px]:text-right ${attention?"text-brand-warning":"text-brand-text-muted"}`}>{detail}</span>:null}
+  </span>
+  {unread>0?<span aria-label={t("Unread support replies")} className="shrink-0 rounded-full bg-brand-danger px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white">{unread>99?"99+":unread}</span>:null}
+  <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-text-muted"/>
+ </Link>;
+}
+
 export function MyPage(){
  const {t}=useI18n();
  const {status,signOut}=useAuth();
@@ -91,15 +112,20 @@ export function MyPage(){
  const [error,setError]=useState("");
  const [reload,setReload]=useState(0);
  const [uidCopied,setUidCopied]=useState(false);
- const maskEmail=(email:string)=>{const at=email.indexOf("@");if(at<=2)return email;const head=email.slice(0,2);const tail=email.slice(Math.max(2,at-2),at);return head+"***"+tail+email.slice(at);};
- const copyUid=async()=>{if(!account?.uid)return;try{await navigator.clipboard.writeText(account.uid);setUidCopied(true);window.setTimeout(()=>setUidCopied(false),1800);}catch{}};
+ const copyTimeout=useRef<ReturnType<typeof setTimeout>|null>(null);
+ useEffect(()=>()=>{if(copyTimeout.current!==null)clearTimeout(copyTimeout.current);},[]);
+ const copyUid=async()=>{
+  if(!account?.uid)return;
+  try{
+   await navigator.clipboard.writeText(account.uid);setUidCopied(true);
+   if(copyTimeout.current!==null)clearTimeout(copyTimeout.current);
+   copyTimeout.current=setTimeout(()=>setUidCopied(false),1800);
+  }catch{}
+ };
  const handleSignOut=async()=>{try{await signOut();}catch{}navigate("/home");};
  useEffect(()=>{
   if(status==="loading"){setLoading(true);return;}
-  // Local development: render the account profile layout without a session so
-  // the page can be edited. The placeholder carries only empty fields, and the
-  // API still refuses every account read, so nothing is invented or unlocked.
-  if(status!=="authenticated"){setAccount(DEV_OPEN_ACCOUNT_PAGES?({...DEV_ACCOUNT_PLACEHOLDER} as unknown as AccountSnapshot):null);setLoading(false);setError("");return;}
+  if(status!=="authenticated"){setAccount(null);setLoading(false);setError("");return;}
   const controller=new AbortController();
   setLoading(true);setAccount(null);setError("");
   getAccount(controller.signal).then(snapshot=>{
@@ -113,64 +139,90 @@ export function MyPage(){
   }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return ()=>controller.abort();
  },[status,reload]);
- // Authoritative unread support reply count (GET /api/chat/unread).
- // Loaded independently so a badge failure never blocks the account profile.
  useEffect(()=>{
   if(status!=="authenticated"){setSupportUnread(0);return;}
   const controller=new AbortController();
   getSupportUnread(controller.signal).then((count)=>{if(!controller.signal.aborted)setSupportUnread(count);}).catch(()=>{});
   return ()=>controller.abort();
  },[status,reload]);
- const ordersShortcut={title:"Orders",to:"/orders",icon:ChartNoAxesCombined};
- // Keep the same Orders link mounted while the profile loads, fails, or is retried.
+
  const signedIn=status==="authenticated";
- const hasAccountDetails=!loading&&!error&&account&&(signedIn||DEV_OPEN_ACCOUNT_PAGES);
- const accountRow="flex min-h-[52px] items-center gap-3 px-4 transition-colors hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60";
- const links=[
-  {title:"Support",to:"/support",icon:Headset},
-  {title:"Trust centre",to:"/trust",icon:ShieldCheck},
-  ...(signedIn?[]:[ordersShortcut]),
+ const profile=signedIn&&!loading&&!error?account:null;
+ const username=profile?.username?.trim();
+ const email=profile?.email?.trim();
+ const address=profile?.wallet_address?.trim();
+ const walletLabel=address&&address.length>15?`${address.slice(0,6)}…${address.slice(-4)}`:address;
+ const identity=profile&&(username||email||walletLabel||profile.uid||"—");
+ const avatarText=Array.from(username||email||"")[0];
+ const avatarInitial=avatarText&&/^[\p{L}\p{N}]$/u.test(avatarText)?Array.from(avatarText.toLocaleUpperCase()).slice(0,2).join(""):null;
+ const providers=new Set([...(profile?.auth_providers||[]),...(profile?.linked_identities||[]).map(row=>row.provider)]);
+ const methods=[
+  ...(providers.has("google")?[t("Google")]:[]),
+  ...(providers.has("email")||providers.has("password")?[t("Email")]:[]),
+  ...(providers.has("web3")||providers.has("wallet")||address?[t("Wallet")]:[]),
+ ];
+ const kyc=profile?.kyc?normalizeKycStatus(profile.kyc.status):null;
+ const verification:MyAccountLink={title:"Verification",to:"/kyc",icon:BadgeCheck,detail:kyc?kycStatusLabel(kyc,t):undefined,attention:kyc==="rejected"};
+ const orders:MyAccountLink={title:"Orders",to:"/orders",icon:ChartNoAxesCombined};
+ const support:MyAccountLink={title:"Support",to:"/support",icon:Headset,unread:supportUnread};
+ const security:MyAccountLink[]=[
+  ...(kyc==="rejected"?[]:[verification]),
+  {title:"Fund password",to:"/fund-password",icon:KeyRound},
+  {title:"Two-factor authentication",to:"/settings#two-factor",icon:ShieldCheck,
+   detail:typeof profile?.twofa_enabled==="boolean"?t(profile.twofa_enabled?"Enabled":"Not enabled"):undefined},
+  {title:"Linked sign-in methods",to:"/settings#login-methods",icon:KeyRound,detail:methods.join(" · ")||undefined},
+ ];
+ const other:MyAccountLink[]=[
+  {title:"Address book",to:"/address-book",icon:Wallet},
   {title:"Settings",to:"/settings",icon:ShieldCheck},
   {title:"Referral & Rewards",to:"/rewards",icon:Gift},
  ];
- return <PageFrame title="My account" tone="account">
+ return <PageFrame title="My account" tone="account" className="my-account-page">
   {status==="loading"?<AuthRestoreState label="Loading account profile…"/>
-  :status!=="authenticated"&&!DEV_OPEN_ACCOUNT_PAGES?
-   <Card className="border-brand-border bg-brand-surface overflow-hidden"><CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5">
-    <div className="flex items-center gap-3.5"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-brand-accent/25 bg-brand-accent/10 text-brand-accent"><LockKeyhole className="h-5 w-5"/></div><div><p className="font-bold text-base text-brand-text">{t("Sign in to your account")}</p><p className="text-xs text-brand-text-muted mt-0.5">{t("Sign in to view balances, orders, and security settings.")}</p></div></div>
-    <div className="flex flex-wrap items-center gap-2 sm:shrink-0"><Button type="button" size="sm" className="min-w-[88px]" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" size="sm" variant="outline" className="min-w-[88px]" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div>
-   </CardContent></Card>
-  :loading?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-6 text-sm text-brand-text-muted" role="status">{t("Loading account profile…")}</CardContent></Card>
-  :error?<Card className="border-brand-danger/30 bg-brand-surface"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-5"><p className="text-sm text-brand-danger" role="alert">{t(error)}</p><Button size="sm" variant="outline" onClick={()=>setReload((n)=>n+1)}>{t("Try again")}</Button></CardContent></Card>
-  :account?<Card className="border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]"><CardContent className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
-    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-accent/30 to-brand-cyan/20 text-xl font-bold text-brand-accent">{status==="authenticated"?(account.username||account.email||"—").charAt(0).toUpperCase():<LockKeyhole className="h-6 w-6"/>}</div>
-    <div className="min-w-0 flex-1">
-     <p className="truncate text-lg font-bold text-brand-text">{status==="authenticated"?(account.username||account.email||"—"):t("Not signed in")}</p>
-     <p className="mt-0.5 truncate text-sm text-brand-text-secondary">{status==="authenticated"?(account.email?maskEmail(account.email):"—"):t("Sign in to view your BTCBOX account profile.")}</p>
-     {status==="authenticated"?<div className="mt-2 flex flex-wrap items-center gap-2">
-      <span className="text-xs text-brand-text-muted">{t("UID")}</span>
-      <span className="font-mono text-xs tabular-nums text-brand-text-secondary">{account.uid||"—"}</span>
-      <button type="button" onClick={()=>void copyUid()} className="inline-flex items-center gap-1 rounded-md border border-brand-border px-2 py-0.5 text-xs text-brand-text-muted transition-colors hover:border-brand-accent/40 hover:text-brand-text">{uidCopied?<><Check className="h-3 w-3 text-brand-success"/>{t("Copied")}</>:<><Copy className="h-3 w-3"/>{t("Copy")}</>}</button>
-     </div>:<Button type="button" size="sm" variant="outline" className="mt-3" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button>}
-    </div>
-   </CardContent></Card>
-  :null}
-  {(signedIn||hasAccountDetails)&&<div className="divide-y divide-brand-border-subtle overflow-hidden rounded-xl border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
-    {signedIn&&<Link to={ordersShortcut.to} className={accountRow}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><ChartNoAxesCombined className="h-4 w-4"/></span><span className="min-w-0 flex-1 text-sm font-semibold text-brand-text">{t("Orders")}</span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>}
-    {hasAccountDetails&&<>
-    <Link to="/address-book" className={accountRow}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-cyan/10 text-brand-cyan"><Wallet className="h-4 w-4"/></span><span className="min-w-0 flex-1 text-sm font-semibold text-brand-text">{t("Address book")}</span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/fund-password" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal/10 text-brand-teal"><KeyRound className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Fund password")}</span><span className="min-w-0 break-words text-xs text-brand-text-muted sm:text-right">{t("Set or change")}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/kyc" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-cyan/10 text-brand-cyan"><BadgeCheck className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Verification")}</span><span className={`min-w-0 break-words text-xs font-semibold sm:text-right ${normalizeKycStatus(account.kyc?.status)==="verified"?"text-brand-success":normalizeKycStatus(account.kyc?.status)==="rejected"?"text-brand-danger":"text-brand-text-muted"}`}>{kycStatusLabel(normalizeKycStatus(account.kyc?.status),t)}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/settings#two-factor" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal/10 text-brand-teal"><ShieldCheck className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Two-factor authentication")}</span><span className={`min-w-0 break-words text-xs font-semibold sm:text-right ${account.twofa_enabled?"text-brand-success":"text-brand-text-muted"}`}>{account.twofa_enabled?t("Enabled"):t("Not enabled")}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/settings#login-methods" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-violet/10 text-brand-violet"><KeyRound className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Linked sign-in methods")}</span><span className="min-w-0 break-words text-xs font-semibold text-brand-text-secondary sm:text-right">{(account.auth_providers||[]).length?(account.auth_providers||[]).length:t("Not linked")}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    </>}
-   </div>}
-  <div className="account-actions">{links.map(({title,to,icon:Icon})=>{
-   // The support row carries a live unread badge so a reply is never missed.
-   const unread=to==="/support"?supportUnread:0;
-   return <Link key={to} to={to} state={to === "/rewards" ? { from: "/me" } : undefined} className="group flex min-w-0 items-center gap-3 p-4 transition-all duration-200 hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><Icon className="h-5 w-5"/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-brand-text">{t(title)}</span></span>{unread>0?<span className="shrink-0 rounded-full bg-brand-danger px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums" aria-label={t("Unread support replies")}>{unread>99?"99+":unread}</span>:null}<ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted transition-colors group-hover:text-brand-text"/></Link>;
-  })}</div>
-  {status==="authenticated"?<Button variant="outline" className="w-full border-brand-danger/30 text-brand-danger hover:bg-brand-danger/5 hover:text-brand-danger" onClick={()=>void handleSignOut()}>{t("Sign out")}</Button>:null}
+  :!signedIn?<section aria-label={t("Sign in to your account")} className="account-overview py-4 sm:py-6">
+   <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+    <div className="flex min-w-0 items-center gap-2.5"><span className="account-avatar" aria-hidden="true"><UserRound className="size-6"/></span><p className="text-base font-semibold text-brand-text sm:text-lg">{t("Sign in to your account")}</p></div>
+    <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Button className="account-action grow sm:grow-0" type="button" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" variant="outline" className="account-action grow sm:grow-0" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div>
+   </div>
+  </section>
+  :loading?<p role="status" className="py-2 text-sm text-brand-text-muted">{t("Loading account profile…")}</p>
+  :error?<div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
+   <p role="alert" className="text-sm text-brand-danger">{t(error)}</p><Button size="sm" variant="outline" onClick={()=>setReload(n=>n+1)}>{t("Try again")}</Button>
+  </div>
+  :profile?<div className="account-overview flex min-w-0 items-start gap-3 py-4 sm:items-center sm:gap-4 sm:py-6">
+   <div aria-hidden="true" className="account-avatar" data-testid="my-account-avatar">{avatarInitial??(address?<Wallet className="size-6"/>:<UserRound className="size-6"/>)}</div>
+   <div className="min-w-0 flex-1">
+    <p className="text-lg font-semibold leading-tight tracking-tight text-brand-text [overflow-wrap:anywhere] sm:text-xl">{identity}</p>
+    {username&&email&&username.toLowerCase()!==email.toLowerCase()?<p className="mt-1 text-xs text-brand-text-muted [overflow-wrap:anywhere]">{email}</p>:null}
+    {profile.uid?<div className="flex flex-wrap items-center gap-x-2 font-mono text-xs text-brand-text-muted">
+     <span className="min-w-0 [overflow-wrap:anywhere]">{t("UID")} <span>{profile.uid}</span></span>
+     <Button type="button" variant="ghost" size="icon" className="account-action" onClick={()=>void copyUid()} aria-label={t("Copy")} title={t("Copy")}>
+      {uidCopied?<Check aria-hidden="true" className="size-4 text-brand-success"/>:<Copy aria-hidden="true" className="size-4"/>}
+     </Button>
+     <span role="status" className="sr-only">{uidCopied?t("Copied"):""}</span>
+    </div>:null}
+   </div>
+  </div>:null}
+
+  {signedIn?<div className="space-y-4">
+   {/* Keep Orders mounted while account data is loading, failed or retrying. */}
+   <div className="my-account-shortcuts grid grid-cols-1 gap-1 border-y border-brand-border/65 py-1 sm:grid-cols-3 sm:gap-2 sm:px-2 sm:py-2">
+    <MyAccountRow {...orders} quick/>
+    <MyAccountRow title="Withdrawal history" to="/withdraw/history" icon={History} quick/>
+    <MyAccountRow {...support} quick/>
+   </div>
+   {kyc==="rejected"?<div className="border-b border-brand-border"><MyAccountRow {...verification}/></div>:null}
+   <div className="grid min-w-0 gap-4 md:grid-cols-2 md:gap-10">
+    {profile?<section aria-label={t("Account security")} className="min-w-0">
+     <h2 className="px-1 text-xs font-semibold text-brand-text-muted">{t("Account security")}</h2>
+     <div className="divide-y divide-brand-border/60">{security.map(link=><MyAccountRow key={link.to} {...link}/>)}</div>
+    </section>:null}
+    <div className={`min-w-0 divide-y divide-brand-border/60 ${profile?"md:pt-4":""}`}>{other.map(link=><MyAccountRow key={link.to} {...link}/>)}</div>
+   </div>
+   <div className="border-t border-brand-border">
+    <Button variant="ghost" className="min-h-11 px-1 text-brand-danger hover:text-brand-danger" onClick={()=>void handleSignOut()}>{t("Sign out")}</Button>
+   </div>
+  </div>:status!=="loading"?<div className="divide-y divide-brand-border/60">{[support,orders,other[1],other[2]].map(link=><MyAccountRow key={link.to} {...link}/>)}</div>:null}
  </PageFrame>;
 }
 
@@ -290,6 +342,23 @@ export function SpotTradingPage(){
  const marketSnapshotStale=!!ticker&&(!serverSnapshotTimestampMs||!Number.isFinite(serverSnapshotTimestampMs)||serverSnapshotTimestampMs<=0||marketClockNow-serverSnapshotTimestampMs>90_000||serverSnapshotTimestampMs-marketClockNow>30_000);
  const tickerIsFallback=!ticker?.source||ticker.source==="demo-preview"||ticker.source==="sample-data";
  const displayTicker=tickerIsFallback||marketSnapshotStale?null:ticker;
+ const desktopPairs=useMemo(()=>{
+  if(compactTrade)return [];
+  const quotes=new Map<string,MarketTicker>();
+  for(const row of marketList){
+   const raw=row.sym.toUpperCase();
+   const key=raw.endsWith("USDT")?raw:raw+"USDT";
+   const age=marketClockNow-Number(row.snapshotTs)*1000;
+   if(!row.source||row.source==="demo-preview"||row.source==="sample-data"||!Number.isFinite(age)||age < -30_000||age > 90_000)continue;
+   quotes.set(key,row);
+  }
+  return pairSymbols.map(pair=>{
+   const quote=quotes.get(pair);
+   return {pair,base:pair.slice(0,-4),quote,turnover:positiveQuoteTurnover(quote?.vol)};
+  }).sort((left,right)=>right.turnover-left.turnover||left.pair.localeCompare(right.pair,"en"));
+ },[compactTrade,marketClockNow,marketList,pairSymbols]);
+ const desktopPairQuery=normalizeMarketQuery(marketFilter);
+
  /**
   * Depth steps this pair can actually use, derived from its price. A 0.01 bucket
   * would merge ARB's 0.1277 book into one row and print a 0.13 best bid. The
@@ -377,7 +446,7 @@ export function SpotTradingPage(){
  useEffect(()=>{
   const controller=new AbortController();
   isPriceManualRef.current=false;
-  setLoading(true);setError("");setSpotPairEnabled(false);setSpotCatalogDegraded(false);setSpotPairRules(null);setTradingStatus(null);setPairSymbols([]);setAvailableBalances({});setOrderType("limit");
+  setLoading(true);setError("");setSpotPairEnabled(false);setSpotCatalogDegraded(false);setSpotPairRules(null);setTradingStatus(null);setPairSymbols([]);setMarketList([]);setAvailableBalances({});setOrderType("limit");
   setTicker(null);setCandles([]);setBook(null);setMarketFeedWarning("");setChartFeedWarning("");setPrice("");
   Promise.allSettled([getSpotMarketPairs(controller.signal),getMarkets(controller.signal),getOrderBook(symbol,controller.signal),getTradingStatus(controller.signal),getOrders(controller.signal),getAccount(controller.signal)]).then(results=>{
    if(controller.signal.aborted)return;
@@ -441,6 +510,7 @@ export function SpotTradingPage(){
     if(cancelled)return;
     let failed=false;
     if(marketResult.status==="fulfilled"){
+     setMarketList(marketResult.value);
      const marketBase=symbol.endsWith("USDT")?symbol.slice(0,-4):symbol;
      const selected=marketResult.value.find(item=>{
      const marketSymbol=item.sym.toUpperCase();
@@ -450,7 +520,7 @@ export function SpotTradingPage(){
       setTicker(selected);
       if(!isPriceManualRef.current && selected.price && selected.source && selected.source!=="demo-preview" && selected.source!=="sample-data"){ setPrice(String(selected.price)); }
      }else{setTicker(null);failed=true;}
-    }else{setTicker(null);failed=true;}
+    }else{setTicker(null);setMarketList([]);failed=true;}
     if(bookResult.status==="fulfilled"){setBook(bookResult.value);if(!bookResult.value)failed=true;}
     else{setBook(null);failed=true;}
     setMarketFeedWarning(failed?t("Market data is temporarily unavailable."):"");
@@ -862,16 +932,16 @@ export function SpotTradingPage(){
       <div className="term-rail-head"><span>{t("Pair")}</span><span className="text-right">{t("Last price")}</span><span className="text-right">24h</span></div>
       <div className="term-rail-list">
        {(()=>{
-        const query=marketFilter.trim().toUpperCase();
-        const rows=marketList.filter(item=>!query||item.sym.toUpperCase().includes(query));
+        const rows=desktopPairs.filter(item=>!desktopPairQuery||item.pair.includes(desktopPairQuery));
         if(!rows.length)return <p className="term-rail-empty">{t("No matching markets.")}</p>;
         return rows.map(item=>{
-         const isActive=item.sym.toUpperCase()===base.toUpperCase();
-         const up=Number(item.chg)>=0;
-         return <button key={item.sym} type="button" className={"term-rail-row"+(isActive?" is-active":"")} aria-current={isActive?"true":undefined} onClick={()=>{if(!isActive)navigate(`/trade/${item.sym}USDT`);}}>
-          <span className="term-rail-pair">{item.sym}<span className="term-rail-quote">/USDT</span></span>
-          <span className="term-rail-price">{amountText(item.price)}</span>
-          <span className={"term-rail-chg "+(up?"text-profit":"text-loss")}>{up?"+":""}{Number(item.chg).toFixed(2)}%</span>
+         const isActive=item.pair===symbol;
+         const change=item.quote?.chg;
+         const up=change!=null&&change>=0;
+         return <button key={item.pair} type="button" className={"term-rail-row"+(isActive?" is-active":"")} aria-current={isActive?"true":undefined} onClick={()=>{if(!isActive)navigate("/trade/"+item.pair);}}>
+          <span className="term-rail-pair">{item.base}<span className="term-rail-quote">/USDT</span></span>
+          <span className="term-rail-price">{item.quote?amountText(item.quote.price):"—"}</span>
+          <span className={"term-rail-chg "+(change==null?"text-brand-text-muted":up?"text-profit":"text-loss")}>{change==null?"—":(up?"+":"")+change.toFixed(2)+"%"}</span>
          </button>;
         });
        })()}
@@ -954,16 +1024,13 @@ export function SpotTradingPage(){
     description={t("Choose a spot trading pair")}
     emptyLabel={pairSymbols.length?t("No matching markets."):t("No spot markets are currently enabled.")}
     activeId={symbol}
-    items={pairSymbols.map(pair=>{
-     const ticker=marketList.find(item=>`${item.sym}USDT`===pair)||marketList.find(item=>item.sym===pair);
-     return {
+    items={desktopPairs.map(({pair,base,quote,turnover})=>({
       id:pair,
-      label:`${pair.replace(/USDT$/,"")}/USDT`,
-      price:ticker?amountText(ticker.price):null,
-      changePct:ticker&&Number.isFinite(Number(ticker.chg))?Number(ticker.chg):null,
-      quoteVolume:ticker?.vol??null,
-     };
-    })}
+      label:base+"/USDT",
+      price:quote?amountText(quote.price):null,
+      changePct:quote&&Number.isFinite(quote.chg)?quote.chg:null,
+      quoteVolume:turnover>0?turnover:null,
+    }))}
     onSelect={(pair)=>navigate(`/trade/${pair}`)}
    />
   </div>
@@ -1222,16 +1289,27 @@ export function SupportPage(){
  const {t}=useI18n();
  const navigate=useNavigate();
  const location=useLocation();
- const requestedBack=(location.state as {from?:string}|null)?.from;
- const supportBackTo=requestedBack==="/home"||requestedBack==="/me"?requestedBack:"/me";
+ const supportBackTo=supportReturnPath(location.state);
  const {status}=useAuth();
- // The conversation itself lives in features/support/SupportChat so the support
- // module owns its own state, retry contract and API calls.
- return <PageFrame title="Customer support" tone="support" onBack={()=>navigate(supportBackTo, { replace: true })}>
-  <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(360px,.88fr)] lg:gap-5">
-   <SupportFaq />
-   {status==="authenticated"?<SupportChat />:<Card className="self-start overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] lg:sticky lg:top-6"><CardHeader className="bg-brand-surface"><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><Headset className="h-5 w-5"/></span><div><CardTitle>{t("BTCBOX Help Center")}</CardTitle><CardDescription>{t("Public support information is available without signing in.")}</CardDescription></div></div></CardHeader><CardContent className="space-y-3 text-sm text-brand-text-secondary"><p>{t("For account-specific questions, deposit or withdrawal reviews, and private conversation history, sign in to your BTCBOX account first.")}</p><Button asChild><Link to="/login">{t("Sign in to contact support")}</Link></Button></CardContent></Card>}
-  </div>
+ return <PageFrame title="Customer support" tone="support" className="support-help-page" stackActionOnMobile onBack={()=>navigate(supportBackTo, { replace: true })}
+  action={<Link to="/support/help" state={{from:supportBackTo}} className="inline-flex min-h-11 items-center gap-1.5 rounded px-1 text-sm text-brand-text-secondary hover:text-brand-text focus-visible:outline-brand-accent">{t("Frequently asked questions")}<ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0"/></Link>}>
+  {status==="authenticated"?<SupportChat />:status==="loading"?<AuthRestoreState />:
+   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-border pb-4">
+    <div className="flex min-w-0 items-center gap-2.5"><Headset aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-text-muted"/><h2 className="text-sm font-semibold text-brand-text">{t("Contact support")}</h2></div>
+    <Button asChild size="sm"><Link to="/login">{t("Sign in to contact support")}</Link></Button>
+   </div>}
+ </PageFrame>;
+}
+
+export function SupportHelpPage(){
+ const {t}=useI18n();
+ const {state}=useLocation();
+ const from=supportReturnPath(state);
+ return <PageFrame title="Frequently asked questions" tone="support" className="support-help-page" backTo="/support" backState={{from}}>
+  <SupportFaq />
+  <Link to="/trust" state={{from:"/support/help",supportFrom:from}} className="flex min-h-12 min-w-0 items-center gap-2.5 border-t border-brand-border px-1 text-sm text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">
+   <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1">{t("Trust centre")}</span><ChevronRight aria-hidden="true" className="h-4 w-4"/>
+  </Link>
  </PageFrame>;
 }
 
@@ -1571,7 +1649,6 @@ export function EarnPage(){
  const selected=products.find(item=>item.product_id===selectedProduct);
  const activePositions=positions.filter(position=>normalizeEarnStatus(position.status)==="active").length;
  // Signed-out and empty states share one compact notice instead of repeated cards.
- const hasEarnData=products.length>0||positions.length>0;
  const requestIdFor=(key:string)=>requestIds[key]||crypto.randomUUID();
  const number=(value:number|string|null|undefined)=>{if(value===null||value===undefined||value==="")return "—";const n=Number(value);return Number.isFinite(n)?n.toLocaleString(localeTags[language],{maximumFractionDigits:10}):"—";};
  const operate=async(event:FormEvent<HTMLFormElement>)=>{
@@ -1610,20 +1687,35 @@ export function EarnPage(){
    setError(localizedFailure(reason,"Unable to confirm the Earn operation. Check Earn history before retrying."));
   }finally{setBusy(false);}
  };
- return <PageFrame title="Earn" tone="earn" backTo={earnBackTo}>
-  <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-success/10 text-brand-success"><Sprout className="h-4 w-4"/></span><div><p className="text-sm font-semibold text-brand-text">{t("BTCBOX Earn")}</p></div></div></div>
+ return <PageFrame title="Earn" tone="earn" backTo={earnBackTo} className="earn-overview-page">
   {loading?<Card aria-busy={loading} className="border-brand-border bg-brand-surface"><CardContent className="space-y-3 p-5" role="status"><div className="h-4 w-1/3 animate-pulse rounded bg-brand-surface-2"/><div className="grid gap-3 sm:grid-cols-3"><div className="h-20 animate-pulse rounded-xl bg-brand-surface-2"/><div className="h-20 animate-pulse rounded-xl bg-brand-surface-2"/><div className="h-20 animate-pulse rounded-xl bg-brand-surface-2"/></div><p className="text-sm text-brand-text-muted">{t("Loading Earn products and positions…")}</p></CardContent></Card>
   :<>
    {signedOut?<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-border bg-brand-surface p-4"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-accent/20 bg-brand-accent/10 text-brand-accent"><LockKeyhole className="h-5 w-5"/></span><div className="min-w-0"><p className="text-sm font-semibold text-brand-text">{t("Sign in to view the Earn catalog and your positions.")}</p><p className="mt-0.5 text-xs text-brand-text-muted">{t("Please sign in to view your account data")}</p></div></div><div className="flex shrink-0 items-center gap-2"><Button type="button" size="sm" className="h-10" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" size="sm" variant="outline" className="h-10" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div></div>
    :error?<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-danger/30 bg-brand-surface p-3"><div className="min-w-0 space-y-1" role="alert">{error.split("\n").filter(Boolean).map((line,index)=><p key={`${index}-${line}`} className="text-sm text-brand-danger">{t(line)}</p>)}</div><Button size="sm" variant="outline" onClick={()=>setReload(n=>n+1)}>{t("Try again")}</Button></div>
    :null}
    {actionMessage?<p className="rounded-xl border border-brand-success/30 p-3 text-sm text-brand-success" role="status">{t(actionMessage)}</p>:null}
-   {!signedOut&&hasEarnData?<div className="grid gap-3 sm:grid-cols-3">{products.length>0?<Card className="overflow-hidden border-brand-success/20 bg-brand-surface"><CardContent className="p-4"><p className="text-xs font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("Available products")}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-brand-success">{products.length}</p><p className="mt-1 text-xs text-brand-text-muted">{t("Live catalog entries")}</p></CardContent></Card>:null}{positions.length>0?<Card className="overflow-hidden border-brand-cyan/20 bg-brand-surface"><CardContent className="p-4"><p className="text-xs font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("My Earn positions")}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-brand-cyan">{positions.length}</p></CardContent></Card>:null}{activePositions>0?<Card className="overflow-hidden border-brand-violet/20 bg-brand-surface"><CardContent className="p-4"><p className="text-xs font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("Active positions")}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-brand-violet">{activePositions}</p><p className="mt-1 text-xs text-brand-text-muted">{t("Currently held")}</p></CardContent></Card>:null}</div>:null}
-      {products.length?<section className="space-y-3"><div className="flex items-end justify-between gap-3"><div><h2 className="type-section-title">{t("Available products")}</h2><p className="type-meta mt-1 text-brand-text-muted">{t("Rates and terms returned by the BTCBOX product catalog.")}</p></div><Badge variant="outline" className="border-brand-border">{products.length} {t("products")}</Badge></div>
-    <div className="grid gap-3 sm:grid-cols-2">{products.map(product=><Card key={product.product_id} className="group relative overflow-hidden border-brand-success/20 bg-brand-surface ring-1 ring-brand-success/[0.025] transition-all hover:-translate-y-0.5 hover:border-brand-success/35 hover:shadow-lg hover:shadow-brand-success/[0.04]"><CardContent className="flex h-full flex-col gap-4 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-success/10 text-brand-success"><Sprout className="h-5 w-5"/></span><div className="min-w-0"><p className="font-semibold text-brand-text">{product.asset}</p><p className="type-meta mt-0.5 text-brand-text-muted">{product.product_type==="demand"?t("Flexible"):t("Fixed term")}</p></div></div><Badge variant="outline" className="shrink-0">{product.product_type==="demand"?t("Flexible"):t("Fixed")}</Badge></div><div className="rounded-xl border border-brand-success/20 bg-brand-surface p-4"><p className="type-meta font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("Annual rate")}</p><p className="mt-1 font-mono text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums text-brand-success">{number(product.apy_percent)}%<span className="ml-1.5 text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t("APY")}</span></p></div><div className="flex flex-wrap items-center justify-between gap-2"><p className="type-meta text-brand-text-muted">{product.term_days===0?t("Withdraw according to flexible-product rules"):`${product.term_days} ${t("days")}`} · {t("Early redemption fee")}: {number(product.early_fee_percent)}%</p><Button size="sm" variant={selectedProduct===product.product_id?"default":"outline"} onClick={()=>setSelectedProduct(product.product_id)}>{selectedProduct===product.product_id?t("Selected"):t("Select")}</Button></div></CardContent></Card>)}</div>
+   {products.length?<section className="space-y-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="type-section-title">{t("Available products")}</h2><span className="type-meta tabular-nums text-brand-text-muted">{products.length} {t("products")}</span></div>
+    <ul className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-6 lg:gap-x-10" data-testid="earn-product-list">
+     {products.map(product=>{
+      const isSelected=selectedProduct===product.product_id;
+      return <li key={product.product_id} className="earn-product-row">
+       <div className="flex min-w-0 items-center gap-2.5">
+        <TokenIcon symbol={product.asset} className="size-9 shrink-0"/>
+        <div className="min-w-0"><p className="font-semibold leading-tight text-brand-text [overflow-wrap:anywhere]">{product.asset}</p><p className="mt-1 text-xs text-brand-text-muted">{product.product_type==="demand"?t("Flexible"):t("Fixed term")}</p></div>
+       </div>
+       <p className="min-w-0 text-right font-mono text-xl font-bold tracking-tight tabular-nums text-brand-accent [overflow-wrap:anywhere] sm:text-2xl" title={t("Annual rate")}>{number(product.apy_percent)}% <span className="font-sans text-[11px] font-semibold tracking-normal text-brand-text-secondary">{t("APY")}</span></p>
+       <p className="min-w-0 text-xs leading-relaxed text-brand-text-muted [overflow-wrap:anywhere]">{product.term_days===0?t("Withdraw according to flexible-product rules"):number(product.term_days)+" "+t("days")} · {t("Early redemption fee")}: {number(product.early_fee_percent)}%</p>
+       <Button type="button" size="sm" variant="outline" className="account-action earn-select min-h-11 justify-self-end" aria-pressed={isSelected} onClick={()=>setSelectedProduct(product.product_id)}>{isSelected?t("Selected"):t("Select")}</Button>
+      </li>;
+     })}
+    </ul>
    </section>:null}
-   {products.length&&actionsEnabled?<Card className="relative overflow-hidden border-brand-accent/25 bg-brand-surface ring-1 ring-brand-accent/[0.04]"><div className="h-1 bg-brand-surface"/><CardHeader className="border-b border-brand-border bg-brand-surface"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><ArrowUpRight className="h-4 w-4"/></span><div><CardTitle>{t("Subscribe")}</CardTitle><CardDescription>{t("Your available balance and product limits are validated by the financial database.")}</CardDescription></div></div></CardHeader><CardContent className="p-4 sm:p-6"><form aria-busy={busy} className="space-y-4" onSubmit={operate}><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Product")}</span><select value={selectedProduct} disabled={busy} onChange={e=>setSelectedProduct(e.target.value)} className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15">{products.map(product=><option key={product.product_id} value={product.product_id}>{product.asset} · {product.product_type==="demand"?t("Flexible"):`${product.term_days} ${t("days fixed")}`}</option>)}</select></label><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Amount")} ({selected?.asset||""})</span><input inputMode="decimal" value={amount} disabled={busy||!actionsEnabled} onChange={e=>setAmount(e.target.value)} placeholder="0.00" className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15" /></label><Button type="submit" className="min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto" disabled={!actionsEnabled||busy||!selected}>{busy?t("Processing…"):t("Subscribe")}</Button></form></CardContent></Card>:null}
-   {positions.length?<section className="space-y-3"><h2 className="type-section-title">{t("My Earn positions")}</h2>
+   {products.length&&actionsEnabled?<section aria-labelledby="earn-subscribe" className="border-t border-brand-border/65 pt-4 sm:pt-5">
+    <h2 id="earn-subscribe" className="type-section-title mb-3">{t("Subscribe")}</h2>
+    <form aria-busy={busy} className="grid items-end gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]" onSubmit={operate}><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Product")}</span><select value={selectedProduct} disabled={busy} onChange={e=>setSelectedProduct(e.target.value)} className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15">{products.map(product=><option key={product.product_id} value={product.product_id}>{product.asset} · {product.product_type==="demand"?t("Flexible"):`${product.term_days} ${t("days fixed")}`}</option>)}</select></label><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Amount")} ({selected?.asset||""})</span><input inputMode="decimal" value={amount} disabled={busy||!actionsEnabled} onChange={e=>setAmount(e.target.value)} placeholder="0.00" className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15" /></label><Button type="submit" className="account-action min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 md:w-auto" disabled={!actionsEnabled||busy||!selected}>{busy?t("Processing…"):t("Subscribe")}</Button></form>
+   </section>:null}
+   {positions.length?<section className="space-y-3"><div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="type-section-title">{t("My Earn positions")} <span className="ml-1.5 text-sm font-medium tabular-nums text-brand-text-muted">{positions.length}</span></h2>{activePositions>0?<p className="type-meta tabular-nums text-brand-text-muted">{t("Active positions")}: {activePositions}</p>:null}</div>
     {positions.map(position=><Card key={position.id} className="overflow-hidden border-brand-border bg-brand-surface  transition-colors hover:border-brand-cyan/25"><CardContent className="space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold">{position.product||position.product_id}</p><p className="text-xs text-brand-text-muted">{position.type==="flexible"?t("Flexible"):t("Fixed")} · <span className="font-mono text-sm font-bold text-brand-success">{number(position.apy)}%</span> <span className="font-semibold text-brand-text-secondary">{t("APY")}</span></p></div><Badge variant={earnStatusBadgeVariant(normalizeEarnStatus(position.status))}>{earnStatusLabel(normalizeEarnStatus(position.status), t)}</Badge></div><div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3"><div className="rounded-lg bg-brand-surface-2/70 p-3"><p className="text-xs text-brand-text-muted">{t("Principal")}</p><p className="mt-1 break-all font-semibold tabular-nums">{number(position.amount)}</p></div><div className="rounded-lg bg-brand-success/[0.055] p-3"><p className="text-xs text-brand-text-muted">{t("Estimated interest")}</p><p className="mt-1 break-all font-semibold tabular-nums text-brand-success">{number(position.expected_interest)}</p></div><div className="rounded-lg bg-brand-surface-2/70 p-3"><p className="text-xs text-brand-text-muted">{t("End / maturity")}</p><p className="mt-1 break-all font-semibold">{position.end||"—"}</p></div></div>{normalizeEarnStatus(position.status)==="active"&&actionsEnabled?<Button size="sm" variant="outline" className="min-h-10 border-brand-accent/30 text-brand-accent hover:bg-brand-accent/[0.06]" disabled={busy} onClick={()=>redeem(position)}>{t("Redeem")}</Button>:null}</CardContent></Card>)}
    </section>:null}
      </>}
@@ -1649,7 +1741,9 @@ function withdrawalNetAmount(amount: string | number, fee: string | number): str
  * Renders the withdrawal request workflow and wallet balance context.
  * Preserves saved-address, confirmation, and financial-ledger safeguards.
  */
-export function WithdrawPage(){
+export function WithdrawPage({ view = "crypto" }: { view?: "crypto" | "bank" | "history" } = {}){
+ const isHistory=view==="history";
+ const isBank=view==="bank";
  const {t,language}=useI18n();
  const [account,setAccount]=useState<AccountSnapshot|null>(null);
  const [addresses,setAddresses]=useState<SavedCryptoAddress[]>([]);
@@ -1670,6 +1764,7 @@ export function WithdrawPage(){
  const [fundPassword,setFundPassword]=useState("");
  const [twofaCode,setTwofaCode]=useState("");
  const [loading,setLoading]=useState(true);
+ const [loadedView,setLoadedView]=useState<"crypto"|"bank"|"history"|null>(null);
  const [submitting,setSubmitting]=useState(false);
  const [error,setError]=useState("");
  const [actionMessage,setActionMessage]=useState("");
@@ -1686,16 +1781,39 @@ export function WithdrawPage(){
  const [historyLoading,setHistoryLoading]=useState(false);
  const [historyError,setHistoryError]=useState("");
  const historyHeadingRef=useRef<HTMLHeadingElement>(null);
+ const historyLinkLocation=useLocation();
+ const visitedHistoryLink=useRef<string|null>(null);
+ const pagedHistoryRef=useRef(false);
+ const legacyHistoryLink=view==="crypto"&&historyLinkLocation.hash==="#withdrawal-history";
 
  useEffect(()=>{
+  setFundPassword("");setTwofaCode("");setBankFundPassword("");setBankTwofaCode("");setAddressPickerOpen(false);setAmount("");setBankAmount("");
+ },[view]);
+
+ useEffect(()=>{
+  if(legacyHistoryLink)return;
   const controller=new AbortController();
-  setLoading(true);setHistoryLoading(true);setHistoryRecords([]);setHistoryCursor(null);setHistoryHasMore(false);setHistoryError("");setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);setError("");setNeedsSignIn(false);setBankError("");setBankMessage("");
-  Promise.all([getAccount(controller.signal),getSavedCryptoAddresses(controller.signal),getWithdrawalConfig(controller.signal),getWithdrawalHistoryPage(null,controller.signal).catch(()=>null)])
-   .then(([snapshot,book,withdrawalConfig,historyPage])=>{
+  setLoading(true);setHistoryLoading(isHistory);setHistoryRecords([]);setHistoryCursor(null);setHistoryHasMore(false);setHistoryError("");setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);setError("");setNeedsSignIn(false);setBankError("");setBankMessage("");
+  pagedHistoryRef.current=false;
+  if(isHistory){
+   getWithdrawalHistoryPage(null,controller.signal).then(page=>{
     if(controller.signal.aborted)return;
-    setAccount(snapshot);setAddresses(book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"));setBankAddresses(book.filter((item):item is BankAddress=>item.type==="bank"));setConfig(withdrawalConfig);if(historyPage){setHistoryRecords(historyPage.withdrawals);setHistoryCursor(historyPage.next_cursor);setHistoryHasMore(historyPage.has_more&&!!historyPage.next_cursor);}else{setHistoryError("Withdrawal history is temporarily unavailable.");}
+    setHistoryRecords(page.withdrawals);setHistoryCursor(page.next_cursor);setHistoryHasMore(page.has_more&&!!page.next_cursor);
+   }).catch(reason=>{
+    if(controller.signal.aborted)return;
+    const signedOut=reason instanceof ApiError&&(reason.status===401||reason.code==="AUTH_REQUIRED");
+    setNeedsSignIn(signedOut);
+    if(!signedOut)setHistoryError("Withdrawal history is temporarily unavailable.");
+   }).finally(()=>{if(!controller.signal.aborted){setLoadedView(view);setLoading(false);setHistoryLoading(false);}});
+   return ()=>controller.abort();
+  }
+  Promise.all([getAccount(controller.signal),getSavedCryptoAddresses(controller.signal),getWithdrawalConfig(controller.signal)])
+   .then(([snapshot,book,withdrawalConfig])=>{
+    if(controller.signal.aborted)return;
+    setAccount(snapshot);setAddresses(book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"));setBankAddresses(book.filter((item):item is BankAddress=>item.type==="bank"));setConfig(withdrawalConfig);
     const usable=book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"&&!item.blocked&&!item.unbound);
     const usableBank=book.filter((item):item is BankAddress=>item.type==="bank"&&!item.blocked&&!item.unbound);
+    if(!isBank){
     const storageKey="btcbox.withdraw.pending.v1."+snapshot.uid;
     try{
      const raw=window.localStorage.getItem(storageKey);
@@ -1712,6 +1830,7 @@ export function WithdrawPage(){
       setPendingIntent(null);setPendingIntentInvalid(false);setSelectedCoin(preferredCoin);setSelectedId(eligible[0]?.id||"");
      }
     }catch{setPendingIntentInvalid(true);setError("We couldn't verify your saved withdrawal request. Check withdrawal history before trying again.");}
+    }else{
     const bankStorageKey="btcbox.withdraw.bank.pending.v1."+snapshot.uid;
     try{
      const rawBank=window.localStorage.getItem(bankStorageKey);
@@ -1725,6 +1844,7 @@ export function WithdrawPage(){
       setBankPending(null);setBankSelectedId(usableBank[0]?.id||"");
      }
     }catch{setBankError("We couldn't verify the saved bank withdrawal request. Check withdrawal history before trying again.");}
+    }
    })
    .catch(reason=>{
     if(reason instanceof Error&&reason.name==="AbortError")return;
@@ -1735,9 +1855,9 @@ export function WithdrawPage(){
      setError(signedOut?"":t("Account data is temporarily unavailable."));
     }
    })
-   .finally(()=>{if(!controller.signal.aborted){setLoading(false);setHistoryLoading(false);}});
+   .finally(()=>{if(!controller.signal.aborted){setLoadedView(view);setLoading(false);setHistoryLoading(false);}});
   return ()=>controller.abort();
- },[reload]);
+ },[reload,view,isHistory,isBank,legacyHistoryLink]);
 
  useEffect(()=>{
   const refreshWhenVisible=()=>{if(document.visibilityState==="visible")setReload(value=>value+1);};
@@ -1745,28 +1865,29 @@ export function WithdrawPage(){
   return ()=>document.removeEventListener("visibilitychange",refreshWhenVisible);
  },[]);
 
- // Keep the withdrawal history and available balance synchronized with staff review
- // while the user remains on this page. This refreshes read-only state only, so it
- // never clears a partially completed withdrawal form.
+ // Refresh only this page's read-side data, without replacing a partially entered form.
  useEffect(()=>{
-  let timer:number|undefined;
-  const refreshReviewedWithdrawal=async()=>{
-   if(document.visibilityState!=="visible")return;
+  if(legacyHistoryLink)return;
+  const controller=new AbortController();
+  let refreshing=false;
+  const refresh=async()=>{
+   if(document.visibilityState!=="visible"||refreshing)return;
+   if(isHistory&&pagedHistoryRef.current)return;
+   refreshing=true;
    try{
-    const snapshot=await getAccount();
-    setAccount(snapshot);
-   }catch{}
-   try{
-    const page=await getWithdrawalHistoryPage(null);
-    setHistoryRecords(page.withdrawals);
-    setHistoryCursor(page.next_cursor);
-    setHistoryHasMore(page.has_more&&!!page.next_cursor);
-    setHistoryError("");
-   }catch{}
+    if(isHistory){
+     const page=await getWithdrawalHistoryPage(null,controller.signal);
+     if(controller.signal.aborted||pagedHistoryRef.current)return;
+     setHistoryRecords(page.withdrawals);setHistoryCursor(page.next_cursor);setHistoryHasMore(page.has_more&&!!page.next_cursor);setHistoryError("");
+    }else{
+     const snapshot=await getAccount(controller.signal);
+     if(!controller.signal.aborted)setAccount(snapshot);
+    }
+   }catch{}finally{refreshing=false;}
   };
-  timer=window.setInterval(()=>{void refreshReviewedWithdrawal();},5000);
-  return ()=>{if(timer!==undefined)window.clearInterval(timer);};
- },[]);
+  const timer=window.setInterval(()=>{void refresh();},5000);
+  return ()=>{controller.abort();window.clearInterval(timer);};
+ },[isHistory,view,reload,legacyHistoryLink]);
 
  const usableAddresses=addresses.filter(item=>{
   if(item.blocked||item.unbound||!config)return false;
@@ -1918,7 +2039,8 @@ export function WithdrawPage(){
   return ()=>{controller.abort();if(timer!==undefined)window.clearTimeout(timer);};
  },[loading,pendingIntent,bankPending,pendingStorageKey,bankPendingStorageKey,submitting,bankSubmitting,t]);
  const loadMoreHistory=async()=>{
-  if(!historyHasMore||!historyCursor||historyLoading)return;
+  if(!isHistory||!historyHasMore||!historyCursor||historyLoading)return;
+  pagedHistoryRef.current=true;
   setHistoryLoading(true);setHistoryError("");
   try{
    const page=await getWithdrawalHistoryPage(historyCursor);
@@ -1927,22 +2049,36 @@ export function WithdrawPage(){
   }catch{setHistoryError("Withdrawal history is temporarily unavailable.");}
   finally{setHistoryLoading(false);}
  };
- const historyAvailable=!loading&&(!needsSignIn||DEV_OPEN_ACCOUNT_PAGES)&&(!error||Boolean(account));
+ const historyAvailable=isHistory&&loadedView===view&&!loading&&!needsSignIn;
  const visibleHistory=historyRecords.filter(item=>historyFilter==="all"||normalizeWithdrawalStatus(item.status)===historyFilter);
- const goToHistory=()=>{
-  const heading=historyHeadingRef.current;
-  if(!heading)return;
-  heading.focus({preventScroll:true});
-  heading.scrollIntoView({block:"start",behavior:"instant"});
- };
- return <PageFrame title="Withdraw" tone="assets" backTo="/assets" className="funds-flow-page" stackActionOnMobile action={historyAvailable?<Button type="button" size="sm" variant="outline" className="min-h-11 gap-2 px-2 sm:px-3" aria-controls="withdrawal-history" onClick={goToHistory}><History aria-hidden="true" className="h-4 w-4 shrink-0"/>{t("Withdrawal history")}</Button>:undefined}>
-  <div className="mx-auto w-full max-w-3xl space-y-5">
-  {loading?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-5 text-sm text-brand-text-muted" role="status">{t("Loading wallet and saved addresses…")}</CardContent></Card>
+ useEffect(()=>{
+  if(!historyAvailable||visitedHistoryLink.current===historyLinkLocation.key)return;
+  const frame=window.requestAnimationFrame(()=>{
+   if(!historyHeadingRef.current)return;
+   visitedHistoryLink.current=historyLinkLocation.key;
+   historyHeadingRef.current.focus({preventScroll:true});
+  });
+  return ()=>window.cancelAnimationFrame(frame);
+ },[historyAvailable,historyLinkLocation.key]);
+ if(legacyHistoryLink)return <Navigate to="/withdraw/history" replace state={historyLinkLocation.state}/>;
+ const withdrawalViews=[{id:"crypto",title:"Crypto withdrawal",to:"/withdraw"},{id:"bank",title:"Bank withdrawal",to:"/withdraw/bank"},{id:"history",title:"Withdrawal history",to:"/withdraw/history"}] as const;
+ const backTo=(historyLinkLocation.state as {from?:string}|null)?.from==="/me"?"/me":"/assets";
+ return <PageFrame title="Withdraw" tone="assets" backTo={backTo} className="funds-flow-page">
+  <div className="mx-auto w-full max-w-3xl space-y-4">
+  <nav aria-label={t("Withdraw")} className="grid grid-cols-3 gap-1 border-b border-brand-border">
+   {withdrawalViews.map(item=>{
+    const current=item.id===view;
+    const style=`flex min-h-12 min-w-0 items-center justify-center border-b-2 px-1 py-2 text-center text-xs [overflow-wrap:anywhere] sm:text-sm ${current?"border-brand-accent font-semibold text-brand-text":"border-transparent text-brand-text-muted hover:text-brand-text"}`;
+    return (submitting||bankSubmitting)?<span key={item.id} aria-current={current?"page":undefined} aria-disabled="true" className={style}>{t(item.title)}</span>
+     :<Link key={item.id} to={item.to} state={historyLinkLocation.state} aria-current={current?"page":undefined} className={style+" focus-visible:outline-brand-accent"}>{t(item.title)}</Link>;
+   })}
+  </nav>
+  {loading||loadedView!==view?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-5 text-sm text-brand-text-muted" role="status">{t(isHistory?"Loading…":"Loading wallet and saved addresses…")}</CardContent></Card>
   :needsSignIn&&!DEV_OPEN_ACCOUNT_PAGES?<Card className="border-brand-border bg-brand-surface"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="text-xs text-brand-text-muted">{t("Please sign in to view your account data")}</p><Button asChild size="sm" className="h-10"><Link to="/login">{t("Go to sign in")}</Link></Button></CardContent></Card>
   :error&&!account?<Card className="border-brand-danger/30 bg-brand-surface"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-5"><p className="text-sm text-brand-danger" role="alert">{t(error)}</p><Button size="sm" variant="outline" onClick={()=>setReload(n=>n+1)}>{t("Try again")}</Button></CardContent></Card>
   :<>
-   {!config?.actions_enabled ? <div className="rounded-xl border border-brand-border bg-brand-surface p-4 text-sm text-brand-text-muted" role="status">{t("Withdrawals are currently unavailable.")}</div> : null}
-   {config?.actions_enabled ? (
+   {!isHistory&&!config?.actions_enabled ? <div className="rounded-xl border border-brand-border bg-brand-surface p-4 text-sm text-brand-text-muted" role="status">{t("Withdrawals are currently unavailable.")}</div> : null}
+   {!isHistory&&!isBank&&config?.actions_enabled ? (
 <Card aria-busy={submitting} className="relative overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]"><span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-surface"/><CardHeader className="border-b border-brand-border bg-brand-surface"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><ArrowUpRight className="h-5 w-5"/></span><div className="min-w-0"><CardTitle>{t("Submit withdrawal")}</CardTitle><Link to="/address-book" className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-brand-accent hover:underline">{t("Saved crypto addresses")}</Link></div></div></CardHeader><CardContent className="p-4 sm:p-6">
     {withdrawalCoins.length===0?<div className="rounded-xl border border-dashed border-brand-border p-5 text-sm text-brand-text-muted">{t("No available withdrawal asset. Please contact support.")}</div>
     :<form aria-busy={submitting} className="space-y-4" onSubmit={submit}>
@@ -1978,7 +2114,7 @@ export function WithdrawPage(){
    </CardContent></Card>
 ) : null}
 
-   {config?.actions_enabled ? (
+   {isBank&&config?.actions_enabled ? (
 <Card className="relative overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]"><span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-accent"/><CardHeader className="border-b border-brand-border bg-brand-surface"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><Landmark className="h-5 w-5"/></span><div className="min-w-0"><CardTitle>{t("Bank card withdrawal")}</CardTitle><CardDescription>{t("Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.")}</CardDescription></div></div></CardHeader><CardContent className="p-4 sm:p-6">
     {!selectedBankAddress?<div className="rounded-xl border border-dashed border-brand-border p-5 text-sm text-brand-text-muted"><p>{t("No saved bank account.")}</p><Link to="/address-book" className="mt-2 inline-flex min-h-10 items-center font-medium text-brand-accent hover:underline">{t("Add bank account")}</Link></div>
     :<form aria-busy={bankSubmitting} className="space-y-4" onSubmit={submitBank}>
@@ -1999,7 +2135,7 @@ export function WithdrawPage(){
    </CardContent></Card>
 ) : null}
 
-   <Card id="withdrawal-history" role="region" aria-labelledby="withdrawal-history-title" className="overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
+   {isHistory?<Card id="withdrawal-history" role="region" aria-labelledby="withdrawal-history-title" className="overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
     <CardHeader className="gap-3 border-b border-brand-border bg-brand-surface-2/60 sm:flex-row sm:items-center sm:justify-between">
      <div className="min-w-0"><CardTitle id="withdrawal-history-title" ref={historyHeadingRef} tabIndex={-1} className="scroll-mt-4">{t("Withdrawal history")}</CardTitle></div>
      <select aria-label={t("Withdrawal history")} value={historyFilter} onChange={event=>setHistoryFilter(event.target.value as typeof historyFilter)} className="min-h-10 w-full rounded-lg border border-brand-border bg-brand-surface px-3 text-sm text-brand-text sm:w-auto">
@@ -2034,7 +2170,7 @@ export function WithdrawPage(){
       {historyError?<p role="alert" className="text-sm text-brand-danger">{t(historyError)}</p>:null}
       {historyHasMore?<Button type="button" variant="outline" className="w-full" disabled={historyLoading} onClick={()=>void loadMoreHistory()}>{historyLoading?t("Loading…"):t("Load more")}</Button>:null}
     </CardContent>
-   </Card>
+   </Card>:null}
 
    
   </>}

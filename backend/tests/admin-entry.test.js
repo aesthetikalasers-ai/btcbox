@@ -251,11 +251,14 @@ test('admin portal has a dedicated sign-in surface and owns nested admin routes'
 });
 
 test('admin support inbox can search customer threads, preview latest activity and open the matching user profile', () => {
-  assert.ok(reactAdminPage.includes('const [supportSearch, setSupportSearch] = useState("")'));
-  assert.ok(reactAdminPage.includes('Search support by UID or email'));
-  assert.ok(reactAdminPage.includes('Latest customer message'));
-  assert.ok(reactAdminPage.includes('Open user profile'));
-  assert.ok(reactAdminPage.includes('setPendingSupportProfileUid(thread.uid)'));
+  const inbox = fs.readFileSync(path.resolve(root, '../frontend/src/features/admin/AdminSupportInbox.tsx'), 'utf8');
+  assert.ok(inbox.includes('Search support by UID or email'));
+  assert.ok(inbox.includes('thread.uid.toLowerCase().includes(needle)'));
+  assert.ok(inbox.includes('thread.email.toLowerCase().includes(needle)'));
+  assert.ok(inbox.includes('thread.messages.at(-1)'));
+  assert.ok(inbox.includes('Open user profile'));
+  assert.ok(inbox.includes('onProfile(thread.uid)'));
+  assert.ok(reactAdminPage.includes('setPendingSupportProfileUid(uid)'));
   assert.ok(reactAdminPage.includes('if (tab !== "users" || !pendingSupportProfileUid || loading) return;'));
 });
 

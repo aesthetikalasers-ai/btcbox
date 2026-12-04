@@ -402,6 +402,8 @@
   "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.": "Quá trình chuyển đổi sổ cái tài chính chưa được bật. Bạn có thể xem ví nhưng hiện chưa thể gửi yêu cầu rút tiền.",
   "Submit for staff review": "Gửi để nhân viên xét duyệt",
   "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.": "Kết quả yêu cầu chưa được xác nhận. Nhập lại mật khẩu quỹ và mã 2FA, sau đó thử lại bằng cùng ID yêu cầu.",
+  "Crypto withdrawal": "Rút tiền mã hóa",
+  "Bank withdrawal": "Rút qua ngân hàng",
   "Withdrawal history": "Lịch sử rút tiền",
   "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.": "Theo dõi quá trình xét duyệt và thanh toán thủ công. Được phê duyệt không có nghĩa là giao dịch đã được gửi.",
   "Saved crypto addresses": "Địa chỉ tiền mã hóa đã lưu",
@@ -1001,6 +1003,7 @@
   "Frequently asked questions": "Câu hỏi thường gặp",
   "Unread support replies": "Phản hồi hỗ trợ chưa đọc",
   "Loading help articles…": "Đang tải bài viết trợ giúp…",
+  "No help articles yet.": "Chưa có bài viết trợ giúp.",
   "Help articles could not be loaded.": "Không thể tải bài viết trợ giúp.",
   "Help articles are being prepared. You can still send a message to support.": "Bài viết trợ giúp đang được chuẩn bị. Bạn vẫn có thể gửi tin nhắn cho bộ phận hỗ trợ.",
   "Funding history": "Lịch sử funding",
@@ -1931,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "Lệnh đóng đã khớp nhưng vẫn còn vị thế. Hãy kiểm tra vị thế.",
   "Position closed.": "Đã đóng vị thế.",
   "Order cancellation confirmed in order history.": "Đã xác nhận hủy lệnh trong lịch sử lệnh.",
-  "Reference depth": "Độ sâu tham chiếu"
+  "Reference depth": "Độ sâu tham chiếu",
+  "Attach photo": "Đính kèm ảnh",
+  "Remove photo": "Xóa ảnh",
+  "Photo attachment": "Ảnh đính kèm",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Chọn ảnh JPEG, PNG hoặc WebP dưới 8 MB.",
+  "Could not load the photo. Try again.": "Không tải được ảnh. Vui lòng thử lại."
 }

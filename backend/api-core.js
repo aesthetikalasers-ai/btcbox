@@ -4,6 +4,10 @@ const crypto = require('crypto');
 const { authorizeSupabaseAdmin } = require('./admin-auth');
 const { hasAdminPermission } = require('./admin-rbac');
 const { isValidIban } = require('./bank-account-validation');
+const {
+  SUPPORT_ATTACHMENT_BUCKET, SUPPORT_ATTACHMENT_MAX_BYTES, parseSupportImage, publicSupportAttachment,
+  supportObjectKey, supportUploadQuota, findSupportAttachment, readBoundedImage,
+} = require('./support-attachments');
 const { hasActiveVersionedSecondsPolicy } = require('./seconds-policy-readiness');
 const { getUsdtUsd, DEFAULT_SYMBOLS } = require('./market-gateway');
 
@@ -35,6 +39,93 @@ function supabaseHeaders() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
   return { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
 }
+// Buckets must be explicitly provisioned private before upload is advertised.
+let supportBucketCheck = { base: '', expires: 0, ready: false };
+
+function supportStorageUrl() {
+  return String(process.env.SUPABASE_URL || '').replace(/\/+$/, '') + '/storage/v1';
+}
+
+async function supportUploadEnabled() {
+  if (process.env.BTCBOX_SUPPORT_ATTACHMENTS_ENABLED !== '1' || !supabaseStorageConfigured()) return false;
+  const base = supportStorageUrl();
+  if (supportBucketCheck.base === base && supportBucketCheck.expires > Date.now()) return supportBucketCheck.ready;
+  let ready = false;
+  try {
+    const response = await fetch(base + '/bucket/' + SUPPORT_ATTACHMENT_BUCKET, {
+      method: 'GET', headers: supabaseHeaders(), redirect: 'error', signal: AbortSignal.timeout(2500),
+    });
+    if (response.ok) {
+      const bucket = await response.json();
+      ready = bucket.id === SUPPORT_ATTACHMENT_BUCKET && bucket.public === false &&
+        Number(bucket.file_size_limit) === SUPPORT_ATTACHMENT_MAX_BYTES &&
+        Array.isArray(bucket.allowed_mime_types) && bucket.allowed_mime_types.length === 3 &&
+        ['image/jpeg', 'image/png', 'image/webp'].every(mime => bucket.allowed_mime_types.includes(mime));
+    }
+  } catch (_) { /* Leave image upload unavailable; text support still works. */ }
+  supportBucketCheck = { base, ready, expires: Date.now() + (ready ? 60000 : 5000) };
+  return ready;
+}
+
+function supportStorageObjectUrl(key, authenticated = false) {
+  return supportStorageUrl() + '/object/' + (authenticated ? 'authenticated/' : '') +
+    SUPPORT_ATTACHMENT_BUCKET + '/' + key.split('/').map(encodeURIComponent).join('/');
+}
+
+async function storeSupportAttachment(uid, image) {
+  const key = supportObjectKey(uid, image.mime_type);
+  const response = await fetch(supportStorageObjectUrl(key), {
+    method: 'POST', headers: { ...supabaseHeaders(), 'Content-Type': image.mime_type, 'x-upsert': 'false' },
+    body: image.bytes, redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('Support attachment upload failed');
+  return { object_key: key, mime_type: image.mime_type, size_bytes: image.size_bytes, digest: image.digest };
+}
+
+async function deleteSupportAttachments(keys) {
+  if (!keys.length || !supabaseStorageConfigured()) return;
+  try {
+    await fetch(supportStorageUrl() + '/object/' + SUPPORT_ATTACHMENT_BUCKET, {
+      method: 'DELETE', headers: supabaseHeaders(), body: JSON.stringify({ prefixes: keys }),
+      redirect: 'error', signal: AbortSignal.timeout(3000),
+    });
+  } catch (_) { /* Unreferenced files must be reconciled by storage operations. */ }
+}
+
+function trimSupportThread(user) {
+  const thread = user.support_messages;
+  if (thread.length <= 500) return [];
+  const removed = thread.slice(0, -500).flatMap(message => {
+    const attachment = message && findSupportAttachment(user, message.id, thread.length);
+    return attachment ? [attachment.object_key] : [];
+  });
+  user.support_messages = thread.slice(-500);
+  return removed;
+}
+
+async function supportAttachmentResponse(owner, messageId, limit) {
+  const attachment = owner && findSupportAttachment(owner, messageId, limit);
+  if (!attachment) return json({ ok: false, code: 'SUPPORT_ATTACHMENT_NOT_FOUND', msg: 'Attachment not found.' }, 404);
+  if (supabaseStorageConfigured()) {
+    try {
+      const response = await fetch(supportStorageObjectUrl(attachment.object_key, true), {
+        method: 'GET', headers: supabaseHeaders(), redirect: 'error', signal: AbortSignal.timeout(8000),
+      });
+      const bytes = await readBoundedImage(response, attachment.size_bytes);
+      if (crypto.createHash('sha256').update(bytes).digest('hex') !== attachment.digest) throw new Error('Unexpected attachment bytes');
+      return json({ ok: true, attachment: {
+        ...publicSupportAttachment(attachment), data_base64: bytes.toString('base64'),
+      } }, 200, { 'Cache-Control': 'private, no-store' });
+    } catch (_) { /* Don't disclose internal object names or storage responses. */ }
+  }
+  return json({ ok: false, code: 'SUPPORT_ATTACHMENT_UNAVAILABLE', msg: 'Attachment is temporarily unavailable.' }, 503);
+}
+
+function supportMessageAttachment(message) {
+  const attachment = publicSupportAttachment(message && message.attachment);
+  return attachment ? { attachment } : {};
+}
+
 async function supportReadCursorRpc(functionName, payload) {
   if (!supabaseStorageConfigured()) throw new Error('Support read state storage is unavailable');
   const base = process.env.SUPABASE_URL.replace(/\/+$/, '');
@@ -760,7 +851,8 @@ async function saveDB(db) {
       });
       if (!response.ok) throw new Error('Supabase state write failed');
       const saved = await response.json();
-      if (saved !== true) throw new Error('Persistent storage write conflict');
+      if (saved === false) throw new Error('Persistent storage write conflict');
+      if (saved !== true) throw new Error('Unexpected Supabase state write response');
       db._revision = Number(db._revision || 0) + 1;
       return;
     }
@@ -1146,6 +1238,41 @@ function safeWithdrawalNetworks(networks) {
   }
   return result;
 }
+// Shared by customer and administrator saves; neither path can skip validation.
+function newPayoutAddress(body, withdrawalNetworks) {
+  const type = body.type === 'bank' ? 'bank' : 'crypto';
+  const note = String(body.note || '').trim().slice(0,80);
+  let record;
+  if (type === 'crypto') {
+    const coin = String(body.coin || '').toUpperCase();
+    const network = String(body.network || '').toUpperCase();
+    const address = String(body.address || '').trim();
+    const allowed = safeWithdrawalNetworks(withdrawalNetworks);
+    if (!allowed[coin] || allowed[coin].indexOf(network) < 0) return {ok:false,msg:'Operation failed: coin and network do not match.'};
+    if (!isValidWithdrawalAddress(coin, network, address)) return {ok:false,msg:'Operation failed: invalid address format.'};
+    record = { id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'), type:type, coin:coin, network:network, address:address, note:note, created_at:nowStr(), flagged:false, blocked:false };
+  } else {
+    const holder=String(body.account_holder||'').trim().slice(0,120), bank=String(body.bank_name||'').trim().slice(0,120);
+    const account=String(body.account_number||'').replace(/\s/g,'').toUpperCase();
+    const iban=String(body.iban||'').replace(/\s/g,'').toUpperCase();
+    const routing=String(body.routing_number||'').replace(/\s/g,'');
+    const swift=String(body.swift||'').trim().toUpperCase();
+    const bankAddress=String(body.bank_address||'').trim().slice(0,240);
+    const country=String(body.country||'').trim().toUpperCase().slice(0,2);
+    const validIban=!iban || isValidIban(iban);
+    if (!holder || !bank || (!account && !iban) || (account && !/^[A-Z0-9]{4,34}$/.test(account)) ||
+        !validIban || (routing && !/^\d{9}$/.test(routing)) ||
+        (swift && !/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(swift)) ||
+        (country && !/^[A-Z]{2}$/.test(country))) {
+      return {ok:false,msg:'Operation failed: please check your bank account details.'};
+    }
+    record={id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'),type:type,account_holder:holder,bank_name:bank,
+      account_number:account,iban:iban,routing_number:routing,swift:swift,bank_address:bankAddress,country:country,
+      note:note,created_at:nowStr(),flagged:false,blocked:false};
+  }
+  return {ok:true,record:record};
+}
+
 function isValidWithdrawalAddress(coin, network, address) {
   if (!SUPPORTED_LEDGER_ASSETS.has(coin) || !(WITHDRAWAL_ASSET_NETWORKS[coin] || []).includes(network)) return false;
   const validator = WITHDRAWAL_NETWORK_ADDRESS_VALIDATORS[network];
@@ -2554,36 +2681,9 @@ async function handleRequest(event, context) {
   // ---------- POST /api/addresses ----------
   if (path === 'addresses' && method === 'POST') {
     if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
-    const type = body.type === 'bank' ? 'bank' : 'crypto';
-    const note = String(body.note || '').trim().slice(0,80);
-    let record;
-    if (type === 'crypto') {
-      const coin = String(body.coin || '').toUpperCase();
-      const network = String(body.network || '').toUpperCase();
-      const address = String(body.address || '').trim();
-      const allowed = safeWithdrawalNetworks(db.withdrawal_networks);
-      if (!allowed[coin] || allowed[coin].indexOf(network) < 0) return json({ok:false,msg:'Operation failed: coin and network do not match.'},400);
-      if (!isValidWithdrawalAddress(coin, network, address)) return json({ok:false,msg:'Operation failed: invalid address format.'},400);
-      record = { id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'), type:type, coin:coin, network:network, address:address, note:note, created_at:nowStr(), flagged:false, blocked:false };
-    } else {
-      const holder=String(body.account_holder||'').trim().slice(0,120), bank=String(body.bank_name||'').trim().slice(0,120);
-      const account=String(body.account_number||'').replace(/\s/g,'').toUpperCase();
-      const iban=String(body.iban||'').replace(/\s/g,'').toUpperCase();
-      const routing=String(body.routing_number||'').replace(/\s/g,'');
-      const swift=String(body.swift||'').trim().toUpperCase();
-      const bankAddress=String(body.bank_address||'').trim().slice(0,240);
-      const country=String(body.country||'').trim().toUpperCase().slice(0,2);
-      const validIban=!iban || isValidIban(iban);
-      if (!holder || !bank || (!account && !iban) || (account && !/^[A-Z0-9]{4,34}$/.test(account)) ||
-          !validIban || (routing && !/^\d{9}$/.test(routing)) ||
-          (swift && !/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(swift)) ||
-          (country && !/^[A-Z]{2}$/.test(country))) {
-        return json({ok:false,msg:'Operation failed: please check your bank account details.'},400);
-      }
-      record={id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'),type:type,account_holder:holder,bank_name:bank,
-        account_number:account,iban:iban,routing_number:routing,swift:swift,bank_address:bankAddress,country:country,
-        note:note,created_at:nowStr(),flagged:false,blocked:false};
-    }
+    const candidate = newPayoutAddress(body, db.withdrawal_networks);
+    if (!candidate.ok) return json(candidate, 400);
+    const record = candidate.record;
     if (!Array.isArray(user.addresses)) user.addresses=[];
     user.addresses.push(record);
     if (!Array.isArray(user.address_audit)) user.address_audit=[];
@@ -3855,7 +3955,12 @@ async function handleRequest(event, context) {
     if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     const requestId = String(body.request_id || '').trim();
-    if (!content) return json({ ok: false, msg: 'Please enter a message.' }, 400);
+    const includesAttachment = Object.hasOwn(body, 'attachment');
+    const image = includesAttachment ? parseSupportImage(body.attachment) : null;
+    if (includesAttachment && (!image || !/^[A-Za-z0-9_-]{16,100}$/.test(requestId))) {
+      return json({ ok: false, code: 'INVALID_SUPPORT_ATTACHMENT', msg: 'Choose a valid JPEG, PNG, or WebP image within the size limit.' }, 400);
+    }
+    if (!content && !image) return json({ ok: false, msg: 'Please enter a message.' }, 400);
     if (content.length > 2000) return json({ ok: false, msg: 'Messages cannot exceed 2,000 characters.' }, 400);
     user.support_messages = Array.isArray(user.support_messages) ? user.support_messages : [];
     // A stable client request_id makes customer support sends idempotent: a
@@ -3865,19 +3970,44 @@ async function handleRequest(event, context) {
       if (!/^[A-Za-z0-9_-]{16,100}$/.test(requestId)) return json({ ok: false, code: 'INVALID_REQUEST_ID', msg: 'Invalid message request ID. No message was sent.' }, 400);
       const prior = user.support_messages.find(function (message) { return message && message.from === 'user' && message.request_id === requestId; });
       if (prior) {
-        if (String(prior.content || '') !== content) return json({ ok: false, code: 'SUPPORT_MESSAGE_IDEMPOTENCY_CONFLICT', msg: 'This request ID was already used for a different message.' }, 409);
+        if (String(prior.content || '') !== content ||
+            Boolean(prior.attachment) !== Boolean(image) ||
+            (image && (prior.attachment.digest !== image.digest || prior.attachment.mime_type !== image.mime_type))) return json({ ok: false, code: 'SUPPORT_MESSAGE_IDEMPOTENCY_CONFLICT', msg: 'This request ID was already used for a different message.' }, 409);
         return json({ ok: true, duplicate: true, message_id: prior.id, time: prior.time });
       }
     }
     const messageId = 'M' + Date.now() + crypto.randomBytes(3).toString('hex');
     const entry = { id: messageId, from: 'user', content: content, time: nowStr() };
     if (requestId) entry.request_id = requestId;
+    if (image) {
+      const quota = supportUploadQuota(user);
+      if (!quota) return json({ ok: false, code: 'SUPPORT_ATTACHMENT_LIMIT', msg: 'Image upload limit reached. You can still send text.' }, 429);
+      if (!await supportUploadEnabled()) {
+        return json({ ok: false, code: 'SUPPORT_ATTACHMENT_UNAVAILABLE', msg: 'Image upload is temporarily unavailable. You can still send text.' }, 503);
+      }
+      try { entry.attachment = await storeSupportAttachment(user.uid, image); }
+      catch (_) { return json({ ok: false, code: 'SUPPORT_ATTACHMENT_UNAVAILABLE', msg: 'Image upload is temporarily unavailable. You can still send text.' }, 503); }
+      user.support_attachment_window = quota;
+    }
     user.support_messages.push(entry);
-    // Keep the conversation bounded so repeated submissions cannot grow the
-    // per-user record without limit. Preserve the newest messages.
-    if (user.support_messages.length > 500) user.support_messages = user.support_messages.slice(-500);
-    await saveDB(db);
+    const trimmedKeys = trimSupportThread(user);
+    try { await saveDB(db); }
+    catch (error) {
+      // Only an explicit CAS conflict proves the new object is not referenced.
+      // On an ambiguous response, keep it for reconciliation rather than deleting a possibly committed image.
+      if (entry.attachment && error.message === 'Persistent storage write conflict') {
+        await deleteSupportAttachments([entry.attachment.object_key]);
+      }
+      throw error;
+    }
+    await deleteSupportAttachments(trimmedKeys);
     return json({ ok: true, duplicate: false, message_id: messageId, time: entry.time });
+  }
+
+  // ---------- GET /api/support/attachment ----------
+  if (path === 'support/attachment' && method === 'GET') {
+    if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
+    return await supportAttachmentResponse(user, (event.queryStringParameters || {}).message_id, 50);
   }
 
   // ---------- GET /api/support/messages ----------
@@ -3892,14 +4022,18 @@ async function handleRequest(event, context) {
       .map(function (message) {
         // Customer history exposes conversation fields only, never staff IDs,
         // idempotency keys, or internal audit-event identifiers.
-        return { id: String(message.id || ''), from: message.from, content: message.content, time: message.time };
+        return { id: String(message.id || ''), from: message.from, content: message.content, time: message.time, ...supportMessageAttachment(message) };
       });
     const lastVisibleAdminMessage = messages.slice().reverse().find(function (message) {
       return message.from === 'admin' && message.id && message.time;
     });
     // Advance only through an administrator message actually included in this response.
     if (lastVisibleAdminMessage) await markSupportConversationRead(user.uid, lastVisibleAdminMessage);
-    return json({ ok: true, messages: messages });
+    return json({
+      ok: true, messages: messages,
+      attachment_upload_enabled: await supportUploadEnabled(),
+      attachment_max_bytes: SUPPORT_ATTACHMENT_MAX_BYTES,
+    });
   }
 
   // ---------- GET /api/support/faq（帮助中心公开条目）----------
@@ -4197,10 +4331,12 @@ async function handleRequest(event, context) {
       if (route === 'deposit/confirm' && verb === 'POST') return 'deposits.review';
       if (route === 'addresses' && verb === 'GET') return 'payout_addresses.read_sensitive';
       if (route === 'address/manage' && verb === 'POST') return 'payout_addresses.manage';
+      if (route === 'address/create' && (verb === 'GET' || verb === 'POST')) return 'payout_addresses.manage';
       if (route === 'withdrawals' && verb === 'GET') return 'withdrawals.read';
       if (['withdraw/approve','withdraw/reject','withdraw/mark-paid'].includes(route) && verb === 'POST') return 'withdrawals.review';
       if (route === 'orders' && verb === 'GET') return 'orders.read';
       if (route === 'support/messages' && verb === 'GET') return 'support.read';
+      if (route === 'support/attachment' && verb === 'GET') return 'support.read';
       if (route === 'support/read' && verb === 'POST') return 'support.read';
       if (route === 'support/reply' && verb === 'POST') return 'support.reply';
       if (route === 'support/faq' && verb === 'GET') return 'support.read';
@@ -4510,6 +4646,7 @@ async function handleRequest(event, context) {
       delete safeUser.withdrawals;
       delete safeUser.earn_records;
       delete safeUser.support_messages;
+      delete safeUser.support_attachment_window;
       // Balances are financial data too; remove the copied legacy snapshot before permission-scoped projection.
       delete safeUser.balances;
       delete safeUser.financial_balance_source;
@@ -4914,6 +5051,39 @@ async function handleRequest(event, context) {
       list.sort(function(a,b){return a.created_at < b.created_at ? 1 : -1;});
       return json({ok:true,addresses:list.slice(0,500)});
     }
+    // Admin additions use the same address book and validation as customer additions.
+    if (sub === 'address/create' && (method === 'GET' || method === 'POST')) {
+      if (!hasAdminPermission(adminMembership, 'users.read') || !hasAdminPermission(adminMembership, 'payout_addresses.read_sensitive')) {
+        return json({ok:false,code:'ADMIN_PERMISSION_DENIED',msg:'Administrator permission denied.'},403);
+      }
+      if (method === 'GET') return json({ok:true,allowed_networks:safeWithdrawalNetworks(db.withdrawal_networks)});
+      const uid = typeof body.uid === 'string' ? body.uid : '';
+      const target = /^[A-Za-z0-9_:\-]{1,96}$/.test(uid) && Object.hasOwn(db.users,uid) ? db.users[uid] : null;
+      if (!target || String(target.uid) !== uid) return json({ok:false,msg:'User not found.'},404);
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (!reason || reason.length > 200) return json({ok:false,msg:'A reason is required for this administrator change.'},400);
+      if (body.type !== 'bank' && body.type !== 'crypto') return json({ok:false,msg:'Select a payout address type.'},400);
+      const candidate = newPayoutAddress(body, db.withdrawal_networks);
+      if (!candidate.ok) return json(candidate,400);
+      const record = candidate.record;
+      const destinationKeys = record.type === 'crypto' ? ['coin','network','address']
+        : ['account_holder','bank_name','account_number','iban','routing_number','swift','bank_address','country'];
+      if (!Array.isArray(target.addresses)) target.addresses=[];
+      const duplicate=target.addresses.find(a=>a.type===record.type&&destinationKeys.every(k=>String(a[k]||'')===String(record[k]||'')));
+      if (duplicate) {
+        if (duplicate.blocked || duplicate.unbound) return json({ok:false,msg:'This payout destination is blocked or unbound.'},409);
+        return json({ok:true,duplicate:true,address:Object.assign({},duplicate,{uid:uid})});
+      }
+      target.addresses.push(record);
+      if (!Array.isArray(target.address_audit)) target.address_audit=[];
+      target.address_audit.push({id:'L'+Date.now()+crypto.randomBytes(3).toString('hex'),action:'created',address_id:record.id,by:adminUserId,time:nowStr(),detail:reason});
+      await auditAdmin('address_create',uid,JSON.stringify({address_id:record.id,type:record.type,reason:reason}),adminUserId);
+      try { await saveDB(db); }
+      catch (_) { return json({ok:false,msg:'Saving was not confirmed. Refresh the address book before retrying.'},503); }
+      const auditFlush=await flushAdminAuditOutbox();
+      return json({ok:true,duplicate:false,address:Object.assign({},record,{uid:uid}),audit_sync_pending:auditFlush.pending});
+    }
+
     // POST /api/admin/address/manage — immutable for users, admin actions are audited
     if (sub === 'address/manage' && method === 'POST') {
       const target=Object.values(db.users).find(function(u){return (u.addresses||[]).some(function(a){return a.id===body.id;});});
@@ -5211,9 +5381,10 @@ async function handleRequest(event, context) {
         request_id: requestId
       };
       target.support_messages.push(message);
-      if (target.support_messages.length > 500) target.support_messages = target.support_messages.slice(-500);
+      const trimmedKeys = trimSupportThread(target);
       await auditAdmin('support_reply', uid, 'Support reply sent; message_id=' + message.id, adminUserId);
       await saveDB(db);
+      await deleteSupportAttachments(trimmedKeys);
       const auditFlush = await flushAdminAuditOutbox();
       return json({ ok: true, duplicate: false, message_id: message.id, time: message.time, audit_sync_pending: auditFlush.pending });
     }
@@ -5251,6 +5422,14 @@ async function handleRequest(event, context) {
       await saveDB(db);
       const auditFlush = await flushAdminAuditOutbox();
       return json({ ok: true, duplicate: false, unread: 0, audit_sync_pending: auditFlush.pending, msg: 'Conversation marked as read.' });
+    }
+
+    // GET /api/admin/support/attachment — requires support.read, as message history does.
+    if (sub === 'support/attachment' && method === 'GET') {
+      const params = event.queryStringParameters || {};
+      const uid = params.uid;
+      const owner = typeof uid === 'string' && uid.length <= 128 && Object.hasOwn(db.users, uid) ? db.users[uid] : null;
+      return await supportAttachmentResponse(owner, params.message_id, 100);
     }
 
     // GET /api/admin/support/messages — return UID-scoped recent conversation windows.
@@ -5298,8 +5477,12 @@ async function handleRequest(event, context) {
             from: m.from,
             content: String(m.content || ''),
             time: String(m.time || ''),
+            ...(m.from === 'admin' && String(m.admin_id || '') === String(adminUserId) &&
+              /^[A-Za-z0-9_-]{16,100}$/.test(String(m.request_id || ''))
+              ? { reply_request_id: String(m.request_id) } : {}),
             admin_unread_count: unreadCount,
-            unanswered_count: unansweredCount
+            unanswered_count: unansweredCount,
+            ...supportMessageAttachment(m)
           });
         });
       });

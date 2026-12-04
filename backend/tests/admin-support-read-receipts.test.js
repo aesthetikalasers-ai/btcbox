@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, '..');
 const api = fs.readFileSync(path.join(root, 'api-core.js'), 'utf8');
 const client = fs.readFileSync(path.resolve(root, '../frontend/src/lib/api.ts'), 'utf8');
 const admin = fs.readFileSync(path.resolve(root, '../frontend/src/features/admin/AdminPage.tsx'), 'utf8');
+const inbox = fs.readFileSync(path.resolve(root, '../frontend/src/features/admin/AdminSupportInbox.tsx'), 'utf8');
 
 test('admin support read receipts are isolated by administrator and customer UID', () => {
   const start = api.indexOf("if (sub === 'support/read' && method === 'POST')");
@@ -35,6 +36,7 @@ test('admin support unread count uses message cursors and preserves same-second 
 test('admin client persists thread read receipts and renders unread state', () => {
   assert.ok(client.includes('admin/support/read'));
   assert.ok(admin.includes('markAdminSupportRead(token, uid)'));
-  assert.ok(admin.includes('thread.adminUnreadCount > 0'));
-  assert.ok(admin.includes('markSupportThreadRead(thread.uid)'));
+  assert.ok(inbox.includes('thread.adminUnreadCount > 0'));
+  assert.ok(inbox.includes('actions.onRead(thread.uid)'));
+  assert.ok(admin.includes('onRead={uid => void markSupportThreadRead(uid)}'));
 });

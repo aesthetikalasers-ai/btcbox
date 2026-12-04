@@ -11,13 +11,14 @@ import { useI18n } from "../../lib/i18n";
  * sections. No cards stacked on cards, no marketing gradients — the content is
  * the product here.
  */
-export function TrustPage({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) {
+export function TrustPage({ title, lead, children, backTo = "/me", backState }: { title: string; lead?: string; children: ReactNode; backTo?: string; backState?: unknown }) {
   const { t } = useI18n();
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-[960px] flex-col gap-6 px-4 py-6 text-brand-text sm:px-6 sm:py-8 lg:px-8">
       <header className="flex min-w-0 items-start gap-3 border-b border-brand-border/70 pb-5">
         <Link
-          to="/me"
+          to={backTo}
+          state={backState}
           aria-label={t("Back")}
           className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-brand-text-muted transition-colors hover:bg-brand-surface-2 hover:text-brand-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/70"
         >

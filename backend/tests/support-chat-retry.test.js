@@ -7,25 +7,22 @@ const path = require('node:path');
 
 const chat = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/features/support/SupportChat.tsx'), 'utf8');
 
-test('uncertain customer support sends retain the same request ID and exact body across tab refresh', () => {
-  assert.match(chat, /btcbox\.support\.pending\.v1\./);
-  assert.match(chat, /window\.sessionStorage\.getItem\(pendingStorageKey\)/);
-  assert.match(chat, /window\.sessionStorage\.setItem\(pendingStorageKey, JSON\.stringify\(\{ request_id: requestId, content: message \}\)\)/);
-  assert.match(chat, /setPendingRequestId\(pending\.request_id\)/);
-  assert.match(chat, /setPendingRequestContent\(pending\.content\)/);
-  assert.match(chat, /window\.sessionStorage\.removeItem\(pendingStorageKey\)/);
-  assert.ok(chat.includes('setDraft("");'));
-  assert.ok(chat.includes('setPendingRequestId("");'));
-  assert.ok(chat.includes('setPendingRequestContent("");'));
-  assert.match(chat, /sendSupportMessage\(message, requestId\)/);
-  assert.match(chat, /const hasPending = pendingRequestAccountKey === requestAccountKey && !!pendingRequestId/);
-  assert.match(chat, /const message = hasPending \? pendingRequestContent : draft\.trim\(\)/);
+test('uncertain support sends retry the same request and only text is restorable after refresh', () => {
+  assert.match(chat, /btcbox\.support\.pending\.v2\." \+ uid/);
+  assert.match(chat, /window\.sessionStorage\.getItem\(accountKey\)/);
+  assert.match(chat, /if \(!attachment\) \{[\s\S]*?window\.sessionStorage\.setItem\(accountKey, JSON\.stringify\(\{ request_id: requestId, content \}\)\)/);
+  assert.match(chat, /pending\?\.requestId \|\| window\.crypto\.randomUUID\(\)/);
+  assert.match(chat, /const content = pending \? pending\.content : draft\.trim\(\)/);
+  assert.match(chat, /const attachment = pending \? pending\.image : image/);
+  assert.match(chat, /sendSupportMessage\(content, requestId, attachment\)/);
+  assert.match(chat, /await sendSupportMessage[\s\S]*?window\.sessionStorage\.removeItem\(accountKey\)/);
+  assert.match(chat, /setDraft\(""\);\s*setImage\(undefined\);\s*setPending\(null\);/);
 });
 
-test('customer support history and in-flight sends are isolated when the signed-in account changes', () => {
-  assert.match(chat, /\[status, email, reload, pendingStorageKey\]/);
-  assert.match(chat, /setMessages\(\[\]\);\s*setMessagesAccountKey\(""\);/);
-  assert.match(chat, /messagesAccountKey !== pendingStorageKey/);
-  assert.match(chat, /currentAccountKeyRef\.current !== requestAccountKey/);
-  assert.match(chat, /currentAccountKeyRef\.current === requestAccountKey/);
+test('support history and unfinished sends are isolated by account UID', () => {
+  assert.match(chat, /<Conversation key=\{accountUid\} uid=\{accountUid\}/);
+  assert.match(chat, /if \(signal\.aborted\) return;\s*setMessages/);
+  assert.match(chat, /initial\.abort\(\); background\?\.abort\(\)/);
+  assert.match(chat, /return \(\) => \{ alive\.current = false; \}/);
+  assert.match(chat, /if \(!alive\.current\) return;/);
 });

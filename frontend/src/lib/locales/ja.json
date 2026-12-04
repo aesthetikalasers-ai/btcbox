@@ -397,6 +397,8 @@
   "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.": "金融台帳への切替はまだ有効化されていません。ウォレットの確認はできますが、現時点では出金申請を送信できません。",
   "Submit for staff review": "スタッフ審査に提出",
   "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.": "申請結果をまだ確認できていません。資金パスワードと2FAコードを再入力し、同じリクエストIDで再試行してください。",
+  "Crypto withdrawal": "暗号資産の出金",
+  "Bank withdrawal": "銀行出金",
   "Withdrawal history": "出金履歴",
   "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.": "スタッフによる審査と手動送金の完了状況を確認できます。承認は送金完了を意味しません。",
   "Saved crypto addresses": "保存済み暗号資産アドレス",
@@ -1002,6 +1004,7 @@
   "Frequently asked questions": "よくある質問",
   "Unread support replies": "未読のサポート返信",
   "Loading help articles…": "ヘルプ記事を読み込み中…",
+  "No help articles yet.": "ヘルプ記事はまだありません。",
   "Help articles could not be loaded.": "ヘルプ記事を読み込めませんでした。",
   "Help articles are being prepared. You can still send a message to support.": "ヘルプ記事を準備中です。サポートには引き続きメッセージを送信できます。",
   "Funding history": "資金調達履歴",
@@ -1931,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "決済注文は約定しましたが、ポジションが残っています。保有ポジションをご確認ください。",
   "Position closed.": "ポジションを決済しました。",
   "Order cancellation confirmed in order history.": "注文履歴で取消を確認しました。",
-  "Reference depth": "参照板情報"
+  "Reference depth": "参照板情報",
+  "Attach photo": "画像を添付",
+  "Remove photo": "画像を削除",
+  "Photo attachment": "添付画像",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "8 MB 未満の JPEG、PNG、または WebP 画像を選んでください。",
+  "Could not load the photo. Try again.": "画像を読み込めませんでした。もう一度お試しください。"
 }

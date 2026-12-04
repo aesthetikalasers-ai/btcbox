@@ -1093,11 +1093,36 @@ export function buildTotpUri(secret: string, accountLabel: string): string {
 }
 
 
+export type SupportImageMime = "image/jpeg" | "image/png" | "image/webp";
+export const SUPPORT_IMAGE_MAX_BYTES = 700 * 1024;
+export interface SupportAttachment { mime_type: SupportImageMime; size_bytes: number }
+export interface SupportUpload { mime_type: SupportImageMime; data_base64: string }
+export function isSupportAttachment(value: unknown): value is SupportAttachment {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<SupportAttachment>;
+  return (item.mime_type === "image/jpeg" || item.mime_type === "image/png" || item.mime_type === "image/webp")
+    && typeof item.size_bytes === "number" && Number.isInteger(item.size_bytes)
+    && item.size_bytes > 0 && item.size_bytes <= SUPPORT_IMAGE_MAX_BYTES;
+}
+
+function supportImageBlob(value: unknown): Blob {
+  if (!isSupportAttachment(value)) throw new Error("Invalid support image");
+  const data = (value as Partial<SupportUpload>).data_base64;
+  if (typeof data !== "string" || data.length !== 4 * Math.ceil(value.size_bytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+    throw new Error("Invalid support image");
+  }
+  const decoded = atob(data);
+  if (decoded.length !== value.size_bytes) throw new Error("Invalid support image");
+  return new Blob([Uint8Array.from(decoded, c => c.charCodeAt(0))], { type: value.mime_type });
+}
+
 export interface SupportMessage {
   id: string;
   from: "user" | "admin";
   content: string;
   time: string;
+  reply_request_id?: string; // Admin inbox only, scoped to the sending administrator.
+  attachment?: SupportAttachment;
 }
 
 export interface AdminPayoutAddress {
@@ -1143,15 +1168,32 @@ export async function submitKyc(input: {
   return { status: "pending" };
 }
 
-export async function getSupportMessages(signal?: AbortSignal): Promise<SupportMessage[]> {
-  const payload = await readAuthenticated<{ ok: true; messages: SupportMessage[] }>("support/messages", signal);
+export async function getSupportThread(signal?: AbortSignal) {
+  const payload = await readAuthenticated<{
+    ok: true; messages: SupportMessage[]; attachment_upload_enabled?: boolean; attachment_max_bytes?: number;
+  }>("support/messages", signal);
   if (!Array.isArray(payload.messages) || !payload.messages.every((item) =>
     item && typeof item.id === "string" && (item.from === "user" || item.from === "admin") &&
     typeof item.content === "string" && typeof item.time === "string"
   )) {
     throw new ApiError("BTCBOX returned an invalid support conversation.", 502, "INVALID_SUPPORT_RESPONSE");
   }
-  return payload.messages;
+  const maxBytes = Number(payload.attachment_max_bytes);
+  return {
+    messages: payload.messages.map(item => ({ ...item, attachment: isSupportAttachment(item.attachment) ? item.attachment : undefined })),
+    attachmentMaxBytes: payload.attachment_upload_enabled === true && Number.isInteger(maxBytes) && maxBytes > 0
+      ? Math.min(maxBytes, SUPPORT_IMAGE_MAX_BYTES) : 0,
+  };
+}
+
+export async function getSupportMessages(signal?: AbortSignal): Promise<SupportMessage[]> {
+  return (await getSupportThread(signal)).messages;
+}
+
+export async function getSupportAttachment(messageId: string, signal?: AbortSignal): Promise<Blob> {
+  const query = new URLSearchParams({ message_id: messageId });
+  const payload = await readAuthenticated<{ ok: true; attachment: unknown }>(`support/attachment?${query}`, signal);
+  return supportImageBlob(payload.attachment);
 }
 
 /**
@@ -1186,21 +1228,23 @@ export async function getSupportFaq(signal?: AbortSignal): Promise<SupportFaqEnt
       method: "GET", credentials: "include", headers: { Accept: "application/json" },
       cache: "no-store", signal,
     });
-    if (!response.ok) return [];
+    if (!response.ok) throw new ApiError("Help articles could not be loaded.", response.status, "SUPPORT_FAQ_UNAVAILABLE");
     const payload = await response.json().catch(() => null) as { ok?: boolean; entries?: SupportFaqEntry[] } | null;
-    if (!payload || payload.ok !== true || !Array.isArray(payload.entries)) return [];
+    if (!payload || payload.ok !== true || !Array.isArray(payload.entries)) {
+      throw new ApiError("Help articles could not be loaded.", 502, "SUPPORT_FAQ_INVALID");
+    }
     return payload.entries.filter((entry): entry is SupportFaqEntry =>
       !!entry && typeof entry.id === "string" && typeof entry.question === "string" && typeof entry.answer === "string"
     );
   } catch (reason) {
-    if (reason instanceof Error && reason.name === "AbortError") throw reason;
-    return [];
+    if (reason instanceof Error && (reason.name === "AbortError" || reason instanceof ApiError)) throw reason;
+    throw new ApiError("Help articles could not be loaded.", 0, "SUPPORT_FAQ_UNAVAILABLE");
   }
 }
 
-export async function sendSupportMessage(content: string, requestId?: string): Promise<{ duplicate?: boolean; message_id?: string; time?: string }> {
+export async function sendSupportMessage(content: string, requestId?: string, attachment?: SupportUpload): Promise<{ duplicate?: boolean; message_id?: string; time?: string }> {
   const normalized = content.trim();
-  if (!normalized || normalized.length > 2000) {
+  if ((!normalized && !attachment) || normalized.length > 2000) {
     throw new ApiError("Messages must contain 1–2,000 characters.", 400, "INVALID_SUPPORT_MESSAGE");
   }
   let response: Response;
@@ -1208,7 +1252,7 @@ export async function sendSupportMessage(content: string, requestId?: string): P
     response = await fetch(`${API_BASE_URL}/support/chat`, {
       method: "POST", credentials: "include",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      cache: "no-store", body: JSON.stringify({ content: normalized, ...(requestId ? { request_id: requestId } : {}) }),
+      cache: "no-store", body: JSON.stringify({ content: normalized, ...(requestId ? { request_id: requestId } : {}), ...(attachment ? { attachment } : {}) }),
     });
   } catch {
     throw new ApiError("Unable to reach BTCBOX support. Please try again.", 0, "NETWORK_ERROR");
@@ -1796,11 +1840,24 @@ export async function getAdminOrders(token: string, signal?: AbortSignal) {
 export async function getAdminSupportMessages(token: string, signal?: AbortSignal) {
   return adminRequest<{ ok: true; messages: SupportMessage[] }>(token, "admin/support/messages", { signal });
 }
+export async function getAdminSupportAttachment(token: string, uid: string, messageId: string, signal?: AbortSignal): Promise<Blob> {
+  const query = new URLSearchParams({ uid, message_id: messageId });
+  const payload = await adminRequest<{ ok: true; attachment: unknown }>(token, `admin/support/attachment?${query}`, { signal });
+  return supportImageBlob(payload.attachment);
+}
 export async function markAdminSupportRead(token: string, uid: string) {
   return adminRequest<{ ok: true; duplicate?: boolean; unread: number; audit_sync_pending?: boolean }>(token, "admin/support/read", { method: "POST", body: { uid } });
 }
 export async function getAdminAddresses(token: string, signal?: AbortSignal) {
   return adminRequest<{ ok: true; addresses: AdminPayoutAddress[] }>(token, "admin/addresses", { signal });
+}
+export async function getAdminPayoutAddressNetworks(token: string, signal?: AbortSignal) {
+  return adminRequest<{ ok: true; allowed_networks: Record<string,string[]> }>(token, "admin/address/create", { signal });
+}
+export async function createAdminPayoutAddress(token: string, input: Record<string,string>) {
+  return adminRequest<{ ok: true; duplicate: boolean; address: AdminPayoutAddress; audit_sync_pending?: boolean }>(
+    token, "admin/address/create", { method:"POST", body:input },
+  );
 }
 export async function manageAdminAddress(token: string, input: {
   id: string; action: "update" | "delete"; reason: string;

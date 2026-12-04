@@ -403,6 +403,8 @@
   "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.": "Il cutover del registro finanziario non è stato attivato. Puoi consultare il wallet, ma non è ancora possibile inviare richieste di prelievo.",
   "Submit for staff review": "Invia per la revisione dello staff",
   "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.": "L'esito della richiesta non è ancora confermato. Inserisci nuovamente la password dei fondi e il codice 2FA, quindi riprova con lo stesso ID.",
+  "Crypto withdrawal": "Prelievo di criptovalute",
+  "Bank withdrawal": "Prelievo bancario",
   "Withdrawal history": "Cronologia dei prelievi",
   "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.": "Monitora la revisione dello staff e il completamento del pagamento manuale. L'approvazione non significa che il trasferimento sia stato inviato.",
   "Saved crypto addresses": "Indirizzi crypto salvati",
@@ -1003,6 +1005,7 @@
   "Frequently asked questions": "Domande frequenti",
   "Unread support replies": "Risposte di assistenza non lette",
   "Loading help articles…": "Caricamento degli articoli di aiuto…",
+  "No help articles yet.": "Non ci sono ancora articoli di assistenza.",
   "Help articles could not be loaded.": "Impossibile caricare gli articoli di aiuto.",
   "Help articles are being prepared. You can still send a message to support.": "Gli articoli di aiuto sono in preparazione. Puoi comunque inviare un messaggio all'assistenza.",
   "Funding history": "Cronologia funding",
@@ -1931,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "L’ordine di chiusura è stato eseguito, ma resta una posizione. Controlla le posizioni.",
   "Position closed.": "Posizione chiusa.",
   "Order cancellation confirmed in order history.": "Annullamento confermato nello storico degli ordini.",
-  "Reference depth": "Profondità di riferimento"
+  "Reference depth": "Profondità di riferimento",
+  "Attach photo": "Allega immagine",
+  "Remove photo": "Rimuovi immagine",
+  "Photo attachment": "Immagine allegata",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Scegli un'immagine JPEG, PNG o WebP di dimensioni inferiori a 8 MB.",
+  "Could not load the photo. Try again.": "Impossibile caricare l'immagine. Riprova."
 }

@@ -24,6 +24,7 @@ const OrdersPage = lazy(() => import("./features/orders/OrdersPage").then((m) =>
 const SecondsPage = lazy(() => import("./features/pages/SecondsPage").then((m) => ({ default: m.SecondsPage })));
 const KycPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.KycPage })));
 const SupportPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.SupportPage })));
+const SupportHelpPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.SupportHelpPage })));
 const DepositPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.DepositPage })));
 const WithdrawPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.WithdrawPage })));
 const InternalConversionPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.InternalConversionPage })));
@@ -113,6 +114,8 @@ function CustomerRoutes() {
     <Route path="/orders" element={<ProtectedAccountRoute><OrdersPage /></ProtectedAccountRoute>} />
     <Route path="/deposit" element={<ProtectedAccountRoute><DepositPage /></ProtectedAccountRoute>} />
     <Route path="/withdraw" element={<ProtectedAccountRoute><WithdrawPage /></ProtectedAccountRoute>} />
+    <Route path="/withdraw/bank" element={<ProtectedAccountRoute><WithdrawPage view="bank" /></ProtectedAccountRoute>} />
+    <Route path="/withdraw/history" element={<ProtectedAccountRoute><WithdrawPage view="history" /></ProtectedAccountRoute>} />
     <Route path="/convert" element={<ProtectedAccountRoute><InternalConversionPage /></ProtectedAccountRoute>} />
     <Route path="/address-book" element={<ProtectedAccountRoute><AddressBookPage /></ProtectedAccountRoute>} />
     <Route path="/fund-password" element={<ProtectedAccountRoute><FundPasswordPage /></ProtectedAccountRoute>} />
@@ -122,6 +125,8 @@ function CustomerRoutes() {
     <Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route path="/account-setup" element={<Navigate to="/me" replace />} /><Route path="/auth/react-callback" element={<AuthCallbackPage />} />
     <Route path="/kyc" element={<ProtectedAccountRoute><KycPage /></ProtectedAccountRoute>} />
     <Route path="/support" element={<SupportPage />} />
+    <Route path="/support/chat" element={<SupportPage />} />
+    <Route path="/support/help" element={<SupportHelpPage />} />
     {/* Rewards shows only backend-reported values and an honest notice when the programme is not open. */}
     <Route path="/rewards" element={<RewardsPage />} />
     {/* New listings publishes the listed spot pairs and keeps Launchpad explicitly closed. */}

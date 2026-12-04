@@ -5,6 +5,7 @@ import App from "./App";
 import { AuthProvider } from "./lib/auth";
 import { TradingProvider } from "./lib/trading";
 import "./index.css";
+import { loadOptionalWebFonts } from "./lib/webFonts";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -17,3 +18,5 @@ createRoot(document.getElementById("root")!).render(
     </BrowserRouter>
   </StrictMode>
 );
+
+loadOptionalWebFonts();

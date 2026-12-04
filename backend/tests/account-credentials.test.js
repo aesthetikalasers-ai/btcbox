@@ -175,7 +175,8 @@ test('Supabase state persistence enforces a database-side single-winner revision
   const saveEnd = source.indexOf('\\n}', saveStart);
   const saveRoute = source.slice(saveStart, saveEnd);
   assert.ok(saveRoute.includes('p_expected_revision: Number(db._revision || 0)'));
-  assert.ok(saveRoute.includes('if (saved !== true) throw new Error(\'Persistent storage write conflict\')'));
+  assert.ok(saveRoute.includes('if (saved === false) throw new Error(\'Persistent storage write conflict\')'));
+  assert.ok(saveRoute.includes('Unexpected Supabase state write response'));
   assert.ok(saveRoute.indexOf('if (saved !== true)') < saveRoute.indexOf('db._revision = Number(db._revision || 0) + 1'));
   assert.ok(saveRoute.includes("if (e && e.message === 'Persistent storage write conflict') throw e"));
   assert.ok(migration.includes('where id = \'main\''));

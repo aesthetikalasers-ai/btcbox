@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, ArrowUpRight, ArrowLeftRight, ChevronDown, Eye, EyeOff, LockKeyhole, Sprout, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ArrowUpRight, ArrowLeftRight, Eye, EyeOff, LockKeyhole, Sprout, Wallet } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
 import { ApiError, getAccount, type AccountBalance, type AccountSnapshot } from "../../lib/api";
@@ -122,9 +122,6 @@ export function AssetsPage() {
 
   return (
     <div aria-busy={loading} className="tone-assets relative mx-auto flex w-full max-w-[1200px] min-w-0 flex-col gap-5 p-3 sm:p-4 md:p-6 lg:p-8">
-      {/* Ambient multi-layer glow + glass highlight, matching Dashboard / Markets / Trade. */}
-      <div aria-hidden="true" className="pointer-events-none absolute -top-20 right-0 h-72 w-72 rounded-full bg-brand-accent/10 blur-[90px]" />
-      <div aria-hidden="true" className="pointer-events-none absolute -top-8 right-10 h-36 w-36 rounded-full bg-brand-accent/20 blur-[45px]" />
       <div className="relative flex flex-wrap items-center justify-between gap-3">
         <h1 className="type-page-title text-brand-text">{t("Assets")}</h1>
       </div>
@@ -151,68 +148,61 @@ export function AssetsPage() {
           gone, so surfacing "Sign in to view your assets." as a red alert would
           be misleading. Real service errors still show. */}
       {error && (authenticated || !DEV_OPEN_ACCOUNT_PAGES) && <Card className="border-brand-danger/25 bg-brand-danger/[0.045]"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="type-body-compact text-brand-danger" role="alert">{t(error)}</p>{signedOut && <Button asChild size="sm"><Link to="/login">{t("Sign in")}</Link></Button>}</CardContent></Card>}
-      <Card role="region" aria-labelledby="asset-estimated-total" className="relative isolate overflow-hidden border border-white/10 bg-white/[0.03] shadow-2xl backdrop-blur-md">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-brand-accent/60 to-transparent" />
-        <CardContent className="relative flex flex-col gap-4 p-5 sm:p-6">
-          {/* 行 1：总资产估值 + 隐私眼睛 */}
-          <div className="relative flex items-center gap-2">
-            <p id="asset-estimated-total" className="text-sm text-brand-text-secondary">{t("Estimated total value")}</p>
-            <button type="button" onClick={toggleBalanceVisibility} aria-label={t("Toggle balance visibility")} aria-pressed={balanceHidden}
-              className="flex h-6 w-6 items-center justify-center rounded text-brand-text-muted transition-colors hover:text-brand-text">
-              {balanceHidden ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
-            </button>
+      <section aria-labelledby="asset-estimated-total" className="account-overview asset-overview grid min-w-0 gap-4 px-2 py-4 sm:gap-5 sm:px-4 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,32rem)] lg:items-end">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1">
+            <p id="asset-estimated-total" className="text-sm font-medium text-brand-text-secondary">{t("Estimated total value")}</p>
+            <Button type="button" variant="ghost" size="icon" className="account-action" onClick={toggleBalanceVisibility} aria-label={t("Toggle balance visibility")} aria-pressed={balanceHidden}>
+              {balanceHidden ? <EyeOff aria-hidden="true" className="size-[18px]" /> : <Eye aria-hidden="true" className="size-[18px]" />}
+            </Button>
           </div>
-          {/* 行 2：大数字 + USDT ▾ */}
-          <div className="relative flex items-baseline gap-2">
-            <p className="break-all font-mono text-[30px] font-bold leading-tight tracking-tight tabular-nums text-brand-text sm:text-[36px]">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <p className="min-w-0 font-sans text-[34px] font-semibold leading-none tracking-tight tabular-nums text-brand-text [overflow-wrap:anywhere] sm:text-[44px]">
               {loading ? "—" : balanceHidden ? BALANCE_MASK : account?.valuation_complete ? formatDecimalAmount(account.totalUsdt, numberLocale) : "—"}
             </p>
-            <span className="flex items-center text-sm font-semibold text-brand-text-muted">USDT <ChevronDown className="ml-0.5 inline h-3.5 w-3.5" /></span>
+            <span className="text-sm font-semibold text-brand-text-secondary">USDT</span>
           </div>
-          {/* 行 3：≈ $ 小字 */}
-          <p className="relative text-xs text-brand-text-muted">
-            {loading ? "" : balanceHidden ? "" : account?.valuation_complete ? `≈ $${formatDecimalAmount(account.totalUsdt, numberLocale)}` : ""}
-          </p>
-          {/* One funding group instead of two toolbars: deposit/withdraw stay the
-              primary pair (filled + outline) and convert/earn sit in the same row
-              at the same height, so the four money movements read as one flow. */}
-          <div data-testid="asset-primary-actions" className="relative grid w-full min-w-0 grid-cols-2 gap-2 min-[400px]:grid-cols-4 min-[400px]:gap-1.5">
-            <Button asChild className="min-h-11 w-full min-w-0 gap-1 px-1 min-[600px]:gap-1 min-[600px]:px-1.5 text-[12px] font-bold"><Link to="/deposit"><ArrowDownToLine className="h-4 w-4 shrink-0"/><span data-asset-action-label className="shrink-0 whitespace-nowrap">{t("Deposit")}</span></Link></Button>
-            <Button asChild variant="outline" className="min-h-11 w-full min-w-0 gap-1 px-1 min-[600px]:gap-1.5 min-[600px]:px-2 text-[12px] font-bold"><Link to="/withdraw"><ArrowUpFromLine className="h-4 w-4 shrink-0"/><span data-asset-action-label className="shrink-0 whitespace-nowrap">{t("Withdraw")}</span></Link></Button>
-            <Button asChild variant="secondary" className="min-h-11 w-full min-w-0 gap-1 px-1 min-[600px]:gap-1 min-[600px]:px-1.5 text-[12px] font-semibold"><Link to="/convert"><ArrowLeftRight className="h-4 w-4 shrink-0"/><span data-asset-action-label className="shrink-0 whitespace-nowrap">{t("Convert")}</span></Link></Button>
-            <Button asChild variant="secondary" className="min-h-11 w-full min-w-0 gap-1 px-1 min-[600px]:gap-1.5 min-[600px]:px-2 text-[12px] font-semibold"><Link to="/earn"><Sprout className="h-4 w-4 shrink-0"/><span data-asset-action-label className="shrink-0 whitespace-nowrap">{t("Earn")}</span></Link></Button>
-          </div>
-        </CardContent>
-      </Card>
-      <div className="flex items-end justify-between gap-3">
-        <h2 className="type-section-title page-accent">{t("Asset balances")}</h2>
-      </div>
+        </div>
+        <div data-testid="asset-primary-actions" className="grid w-full min-w-0 grid-cols-2 gap-2 min-[400px]:grid-cols-4">
+          {([
+            { to: "/deposit", label: "Deposit", icon: ArrowDownToLine, variant: "default", tone: "deposit" },
+            { to: "/withdraw", label: "Withdraw", icon: ArrowUpFromLine, variant: "outline", tone: "withdraw" },
+            { to: "/convert", label: "Convert", icon: ArrowLeftRight, variant: "ghost", tone: "convert" },
+            { to: "/earn", label: "Earn", icon: Sprout, variant: "ghost", tone: "earn" },
+          ] as const).map(({ to, label, icon: Icon, variant, tone }) => (
+            <Button key={to} asChild variant={variant} className="account-action min-w-0 gap-1.5 px-1.5 text-[13px] [overflow-wrap:anywhere] min-[400px]:max-sm:flex-col min-[400px]:max-sm:gap-1 sm:px-2.5">
+              <Link to={to}><span className="asset-action-icon" data-tone={tone} aria-hidden="true"><Icon className="size-4" strokeWidth={1.75}/></span><span data-asset-action-label className="min-w-0">{t(label)}</span></Link>
+            </Button>
+          ))}
+        </div>
+      </section>
+      <h2 className="type-section-title text-brand-text">{t("Asset balances")}</h2>
       {loading ? <div className="space-y-2" role="status" aria-live="polite"><div className="h-14 animate-pulse rounded-xl bg-brand-surface-2"/><div className="h-14 animate-pulse rounded-xl bg-brand-surface-2"/><div className="h-14 animate-pulse rounded-xl bg-brand-surface-2"/></div>
       : balances.length ? <div data-testid="asset-balance-list" className="overflow-hidden pb-[calc(120px+env(safe-area-inset-bottom))] md:pb-4">
-        <div className="divide-y divide-white/[0.06]">
+        <div className="divide-y divide-brand-border/65 border-b border-brand-border/65">
           {balances.map(([coin, balance]) => {
             const coinName = COIN_NAMES[coin];
             return (
-              <div key={coin} className="px-4 py-3.5 transition-colors hover:bg-white/[0.02]">
-                <div className="flex items-start gap-3">
+              <div key={coin} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-1 py-3.5 transition-colors hover:bg-white/[0.025] sm:items-center sm:gap-x-5">
+                <div className="col-span-2 flex min-w-0 items-start gap-2.5 sm:col-span-1 sm:w-full sm:max-w-[43rem] sm:items-center sm:gap-3">
                   <TokenIcon symbol={coin} className="h-9 w-9 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-brand-text">{coin}</p>
                     <p className="mt-0.5 truncate text-[11px] text-brand-text-muted">{coinName ? t(coinName) : coin}</p>
                   </div>
-                  <div className="shrink-0 text-right">
+                  <div className="min-w-0 max-w-[60%] text-right [overflow-wrap:anywhere]">
                     <p className="font-mono text-sm font-bold tabular-nums text-brand-text">{balanceHidden ? BALANCE_MASK : formatDecimalAmount(balance.free, numberLocale)}</p>
                     <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{t("In orders")}: {balanceHidden ? BALANCE_MASK : formatDecimalAmount(balance.frozen, numberLocale)}</p>
                     {balance.valuation_available === true && balance.usdt !== undefined ? <p className="mt-0.5 text-[11px] tabular-nums text-brand-text-muted">{balanceHidden ? BALANCE_MASK : formatDecimalAmount(balance.usdt, numberLocale)} USDT</p> : null}
                   </div>
                 </div>
-                <div className="mt-2.5 flex justify-end gap-2">
+                <div className="col-start-2 flex justify-end sm:col-auto">
                   {/* Earn is a first-level entry in the card above and in the global
                       navigation. Repeating it on every asset row split the same
                       action across three places, so each row keeps only Trade. */}
-                  <Link to={`/trade/${coin}USDT`} className="inline-flex items-center rounded-md bg-brand-surface-2 px-3 py-1.5 text-xs font-semibold text-brand-text-secondary transition-colors hover:bg-brand-surface-hover">
-                    {t("Trade")}
-                  </Link>
+                  {coin!=="USDT"?<Link to={`/trade/${coin}USDT`} className="account-action inline-flex min-h-11 items-center gap-1.5 px-2.5 text-xs font-semibold text-brand-text-secondary transition-colors hover:bg-white/[0.045] hover:text-brand-text focus-visible:outline-2 focus-visible:outline-brand-accent">
+                    {t("Trade")} <ArrowUpRight aria-hidden="true" className="size-3.5"/>
+                  </Link>:null}
                 </div>
               </div>
             );
@@ -220,7 +210,7 @@ export function AssetsPage() {
         </div>
       </div>
       : (authenticated && (signedOut || error)) ? <Card className="border-brand-border bg-brand-surface"><CardContent className="flex flex-col items-center px-5 py-12 text-center"><Wallet className="mb-3 h-9 w-9 page-accent"/><p className="type-card-title text-brand-text">{t(signedOut ? "Sign in required" : "Assets could not be loaded")}</p><p className="type-body-compact mt-2 max-w-md text-brand-text-muted">{t(signedOut ? "Your private balances are available after you sign in." : "Refresh after the account service is available. No balance values have been fabricated.")}</p></CardContent></Card>
-      : <Card className="border-brand-border bg-brand-surface"><CardContent className="flex flex-col items-center px-5 py-12 text-center"><Wallet className="mb-3 h-9 w-9 page-accent"/><p className="type-body-compact text-brand-text-muted">{t("No asset balances are currently available.")}</p></CardContent></Card>}
+      : <div className="empty-state"><span className="empty-state-icon"><Wallet aria-hidden="true" className="size-5"/></span><p className="empty-state-hint">{t("No asset balances are currently available.")}</p></div>}
         </>
       )}
     </div>

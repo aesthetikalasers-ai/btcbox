@@ -82,10 +82,10 @@ test('customer support chat send is idempotent by request_id and the SupportPage
   // send succeeds, so a retry after a lost response cannot duplicate the message.
   // The chat lives in the support feature module, not in the page shell.
   const chat = fs.readFileSync(path.resolve(root, '../frontend/src/features/support/SupportChat.tsx'), 'utf8');
-  assert.ok(chat.includes('pendingRequestId'));
-  assert.ok(chat.includes('sendSupportMessage(message, requestId)'));
+  assert.ok(chat.includes('pending?.requestId'));
+  assert.ok(chat.includes('sendSupportMessage(content, requestId, attachment)'));
   assert.ok(chat.includes('crypto.randomUUID()'));
   const client = fs.readFileSync(path.resolve(root, '../frontend/src/lib/api.ts'), 'utf8');
-  assert.ok(client.includes('sendSupportMessage(content: string, requestId?: string)'));
+  assert.ok(client.includes('sendSupportMessage(content: string, requestId?: string, attachment?: SupportUpload)'));
   assert.ok(client.includes('request_id: requestId'));
 });

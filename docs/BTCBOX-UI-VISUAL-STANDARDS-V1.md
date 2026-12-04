@@ -260,14 +260,18 @@ npm run test:e2e --prefix frontend -- -g "continuous responsive sweep /convert"
 | `/me` | 我的账户 | — | 未登录展示登录卡 |
 | `/orders` | 订单 | P | 游标分页 |
 | `/deposit` | 充值 | P | 资金流布局 |
-| `/withdraw` | 提现 | P | 资金流布局 |
+| `/withdraw` | 加密提现 | P | 只显示加密提现表单 |
+| `/withdraw/bank` | 银行卡提现 | — | 只显示银行卡提现表单 |
+| `/withdraw/history` | 提现记录 | — | 独立只读记录页 |
 | `/convert` | 兑换 | P | 资金流布局，单列交换面板 |
 | `/address-book` | 地址簿 | P | |
 | `/fund-password` | 资金密码 | P | |
 | `/earn` | Earn | — | |
 | `/contract` | 永续合约 | — | 独立布局 |
 | `/kyc` | 身份验证 | P | |
-| `/support` | 客服 | — | |
+| `/support` | 客服 | — | 对话入口，不混排常见问题 |
+| `/support/chat` | 客服对话兼容入口 | — | 与 `/support` 同页；访客不读取私人消息 |
+| `/support/help` | 常见问题 | — | 公开文章，不加载私人对话 |
 | `/rewards` | 邀请返佣 | — | |
 | `/new-listings` | 新币上线 | — | |
 | `/settings` | 安全设置 | P | |

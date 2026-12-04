@@ -1,40 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Star } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { ChevronDown, Search, SlidersHorizontal, Star } from "lucide-react";
 import { TokenIcon } from "../../components/ui/TokenIcon";
 import type { MarketTicker } from "../../lib/api";
-import { assetNameLabel } from "../../lib/marketData";
+import { assetNameLabel, getAssetName } from "../../lib/marketData";
 import { useI18n, localeTags } from "../../lib/i18n";
 import { startPublicMarketPolling } from "../../lib/publicMarketPolling";
+import { normalizeMarketQuery, positiveQuoteTurnover } from "../../lib/marketPairPresentation";
 
 type SortKey = "volume" | "change" | "price";
 type MarketFilter = "all" | "hot" | "favorites" | "gainers" | "losers";
 
 const tradeSymbol = (symbol: string) => (symbol.endsWith("USDT") ? symbol : `${symbol}USDT`);
 
-// Human-readable full asset names, shown under the ticker symbol so users see
-// e.g. "Bitcoin" under BTC rather than the raw 24h volume.
-const ASSET_NAMES: Record<string, string> = {
-  BTC: "Bitcoin",
-  ETH: "Ethereum",
-  SOL: "Solana",
-  BNB: "BNB",
-  XRP: "XRP",
-  DOGE: "Dogecoin",
-  ADA: "Cardano",
-  AVAX: "Avalanche",
-  LINK: "Chainlink",
-  DOT: "Polkadot",
-  LTC: "Litecoin",
-  TRX: "TRON",
-  ATOM: "Cosmos",
-  NEAR: "NEAR Protocol",
-  UNI: "Uniswap",
-  BCH: "Bitcoin Cash",
-  ETC: "Ethereum Classic",
-  USDC: "USD Coin",
-  USDT: "Tether USD",
-};
+const MARKET_SEARCH_ID = "market-pair-search";
 
 const fmtPrice = (value: number, locale: string) =>
   new Intl.NumberFormat(locale, {
@@ -47,29 +26,10 @@ const fmtChange = (value: number, locale: string) =>
 
 const FAVORITES_KEY = "btcbox.market-favorites";
 
-/**
- * Deterministic micro-sparkline from a ticker's real 24h high/low/price. Values
- * are normalized into a stable 5-point polyline so the desktop row has a
- * live-feel trend without fabricating history.
- */
-function Sparkline({ high, low, price, up }: { high: number; low: number; price: number; up: boolean }) {
-  const points = useMemo(() => {
-    if (!Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(price) || high <= low) {
-      return "0,8 12,8 24,8 36,8 48,8";
-    }
-    const range = high - low;
-    const y = (v: number) => 14 - Math.max(1, Math.min(13, ((v - low) / range) * 12 + 1));
-    const mid = (high + low) / 2;
-    const seq = [low, low + range * 0.35, mid, high - range * 0.25, price];
-    return seq.map((v: number, i: number) => `${i * 12},${y(v).toFixed(1)}`).join(" ");
-  }, [high, low, price]);
-  const color = up ? "var(--color-brand-accent)" : "var(--color-brand-danger)";
-  return (
-    <svg viewBox="0 0 48 16" className="h-4 w-12 shrink-0" aria-hidden="true" preserveAspectRatio="none">
-      <polyline points={points} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+const fmtTurnover = (raw: string, locale: string) => {
+  const amount = positiveQuoteTurnover(raw);
+  return amount > 0 ? new Intl.NumberFormat(locale, { notation:"compact", maximumFractionDigits:2 }).format(amount) : "—";
+};
 
 /**
  * High-density professional data table.
@@ -80,11 +40,12 @@ function Sparkline({ high, low, price, up }: { high: number; low: number; price:
  * - Mobile drops the 24h-amount column and the chart shortcut; the trade CTA
  *   stays because it is the primary action on a phone.
  */
-function MarketTable({ markets, locale, loading, error, favorites, onToggleFavorite, onOpenChart, sort, onSort }: {
+function MarketTable({ markets, locale, loading, error, emptyMessage, favorites, onToggleFavorite, onOpenChart, sort, onSort }: {
   markets: MarketTicker[];
   locale: string;
   loading: boolean;
   error: string;
+  emptyMessage: string;
   favorites: string[];
   onToggleFavorite: (sym: string) => void;
   onOpenChart: (sym: string) => void;
@@ -117,90 +78,79 @@ function MarketTable({ markets, locale, loading, error, favorites, onToggleFavor
 
   if (markets.length === 0) {
     return (
-      <div className="rounded-xl border border-brand-border bg-brand-surface px-4 py-10 text-center text-[13px] text-brand-text-muted">
-        {t("No market pairs are currently available.")}
+      <div className="border-t border-brand-border/65 px-4 py-8 text-center text-[13px] text-brand-text-muted" role="status">
+        {t(emptyMessage)}
       </div>
     );
   }
 
   return (
     <>
-      <div className="-mx-4 overflow-hidden rounded-none border-y border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] sm:-mx-5 md:mx-0 md:rounded-xl md:border md:border-white/[0.08]">
-      {/* Mobile: compact 3-column list — name+volume / price / change badge. */}
-      <div className="md:hidden">
-        <div className="flex items-center gap-2 border-b border-brand-border px-3 py-2 text-[10px] font-medium uppercase tracking-wide text-brand-text-muted">
-          <span className="min-w-0 flex-1">{t("Pair")}</span>
-          <span className="w-[94px] text-right">{t("Last price")}</span>
-          <span className="w-[72px] text-right">{t("24h change")}</span>
+      <div className="-mx-4 overflow-hidden border-y border-brand-border/70 sm:-mx-5 md:mx-0 md:rounded-xl md:border">
+      {/* Phone: link spans the quote; the 44px star is its own control. */}
+      <div data-testid="mobile-market-list" className="md:hidden">
+        <div className="flex items-center border-b border-brand-border/70 bg-brand-surface-2/70 pl-3 pr-1 text-[11px] font-medium text-brand-text-secondary">
+          <div className="market-mobile-grid min-w-0 flex-1 py-2.5">
+            <span>{t("Pair")}</span><span className="text-right">{t("Last price")}</span><span className="text-right">{t("24h change")}</span>
+          </div>
+          <span aria-hidden="true" className="w-11 shrink-0"/>
         </div>
-        {markets.map((market) => {
-          const up = market.chg >= 0;
-          const isFavorite = favorites.includes(market.sym);
-          return (
-            <div key={market.sym} className="flex min-w-0 items-center gap-2 border-b border-brand-border-subtle px-3 py-3 last:border-b-0 transition-colors duration-200 hover:bg-brand-surface-hover/50">
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <Link to={`/trade/${tradeSymbol(market.sym)}`} className="flex min-w-0 items-center gap-2">
-                  <TokenIcon symbol={market.sym} className="h-7 w-7 shrink-0" />
-                  <span className="min-w-0">
-                    <span className="flex items-baseline gap-1 min-w-0">
-                      <span className="block truncate text-[14.5px] font-bold leading-tight text-brand-text">{market.sym}</span>
-                      <span className="text-[11px] font-medium text-brand-text-muted shrink-0">/USDT</span>
-                    </span>
-                    <span className="mt-0.5 block truncate text-[11px] leading-tight text-brand-text-muted">{assetNameLabel(market.sym, t)}</span>
+        {markets.map(market=>{
+          const direction=market.chg>0?"up":market.chg<0?"down":"flat";
+          const isFavorite=favorites.includes(market.sym);
+          return <div key={market.sym} className="flex items-center border-b border-brand-border/50 pl-3 pr-1 last:border-b-0">
+            <Link to={"/trade/"+tradeSymbol(market.sym)} className="market-mobile-grid min-h-[3.65rem] min-w-0 flex-1 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60 active:bg-brand-surface-2">
+              <span className="flex min-w-0 items-center gap-1.5 min-[360px]:gap-2">
+                <span aria-hidden="true" className="shrink-0"><TokenIcon symbol={market.sym} className="size-6 min-[360px]:size-7"/></span>
+                <span className="min-w-0">
+                  <span className="flex min-w-0 flex-col leading-tight min-[400px]:flex-row min-[400px]:items-baseline min-[400px]:gap-0.5">
+                    <span className="truncate text-sm font-semibold text-brand-text">{market.sym}</span>
+                    <span className="shrink-0 text-[10px] text-brand-text-muted">/USDT</span>
                   </span>
-                </Link>
-                <button
-                  type="button"
-                  aria-label={`${t(isFavorite ? "Remove from favorites" : "Add to favorites")} ${market.sym}`}
-                  aria-pressed={isFavorite}
-                  onClick={() => onToggleFavorite(market.sym)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-brand-text-disabled transition-colors duration-200 hover:text-brand-accent"
-                >
-                  <Star className={`h-4 w-4 ${isFavorite ? "fill-brand-accent text-brand-accent" : ""}`} />
-                </button>
-              </div>
-              <span className="w-[94px] shrink-0 text-right font-mono text-[16px] font-bold tabular-nums text-brand-text leading-tight">{fmtPrice(market.price, locale)}</span>
-              <button
-                type="button"
-                aria-label={`${t(isFavorite ? "Remove from favorites" : "Add to favorites")} ${market.sym}`}
-                aria-pressed={isFavorite}
-                onClick={() => onToggleFavorite(market.sym)}
-                className={`flex h-7 w-[72px] shrink-0 items-center justify-center rounded-md px-1 font-mono text-[13px] font-semibold tabular-nums transition-colors duration-200 ${up ? "bg-brand-accent/[0.07] text-brand-accent" : "bg-brand-danger/[0.07] text-brand-danger"}`}
-              >
-                {fmtChange(market.chg, locale)}
-              </button>
-            </div>
-          );
+                  <span className="mt-0.5 hidden truncate text-[11px] leading-tight text-brand-text-muted min-[400px]:block">{assetNameLabel(market.sym,t)}</span>
+                </span>
+              </span>
+              <span className="min-w-0 text-right market-price text-[13px] tabular-nums leading-tight text-brand-text [overflow-wrap:anywhere] min-[360px]:text-[15px]">{fmtPrice(market.price,locale)}</span>
+              <span className="market-change-chip justify-self-end" data-direction={direction}>{fmtChange(market.chg,locale)}</span>
+            </Link>
+            <button type="button" aria-label={t(isFavorite?"Remove from favorites":"Add to favorites")+" "+market.sym}
+              aria-pressed={isFavorite} onClick={()=>onToggleFavorite(market.sym)}
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-brand-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60 active:bg-brand-surface-2">
+              <Star aria-hidden="true" className={"size-4 "+(isFavorite?"fill-brand-accent text-brand-accent":"")}/>
+            </button>
+          </div>;
         })}
       </div>
 
       {/* Desktop: fixed-column table. */}
-      <table className="hidden w-full table-fixed border-collapse md:table">
+      <table data-testid="desktop-market-table" className="hidden w-full table-fixed border-collapse md:table">
         <thead>
-          <tr className="border-b border-brand-border text-xs font-medium text-brand-text-muted">
-            <th scope="col" className="w-[24%] px-3 py-2 text-left font-medium">{t("Pair")}</th>
-            <th scope="col" className="w-[15%] px-1 py-2 text-right font-medium">
+          <tr className="border-b border-brand-border/70 bg-brand-surface-2 text-xs font-medium text-brand-text-secondary">
+            <th scope="col" className="w-[23%] px-3 py-2 text-left font-medium">{t("Pair")}</th>
+            <th scope="col" aria-sort={sort==="price"?"descending":undefined} className="w-[16%] px-1 py-2 text-right font-medium">
               <button type="button" onClick={() => onSort("price")} className={`inline-flex items-center gap-1 transition-colors duration-200 hover:text-brand-text ${sort === "price" ? "text-brand-accent" : ""}`}>
-                {t("Last price")}
+                {t("Last price")}{sort==="price"?<ChevronDown aria-hidden="true" className="size-3 shrink-0"/>:null}
               </button>
             </th>
-            <th scope="col" className="w-[14%] px-3 py-2 text-right font-medium">
+            <th scope="col" aria-sort={sort==="change"?"descending":undefined} className="w-[12%] px-3 py-2 text-right font-medium">
               <button type="button" onClick={() => onSort("change")} className={`inline-flex items-center gap-1 transition-colors duration-200 hover:text-brand-text ${sort === "change" ? "text-brand-accent" : ""}`}>
-                {t("24h change")}
+                {t("24h change")}{sort==="change"?<ChevronDown aria-hidden="true" className="size-3 shrink-0"/>:null}
               </button>
             </th>
-            <th scope="col" className="w-[16%] px-3 py-2 text-right font-medium">{t("24h high")}</th>
-            <th scope="col" className="w-[16%] px-3 py-2 text-right font-medium">{t("24h low")}</th>
-            <th scope="col" className="w-[15%] px-3 py-2 text-right font-medium">{t("Trending")}</th>
-            <th scope="col" className="w-[14%] px-3 py-2 text-right font-medium">{t("Action")}</th>
+            <th scope="col" className="w-[11%] px-3 py-2 text-right font-medium">{t("24h high")}</th>
+            <th scope="col" className="w-[11%] px-3 py-2 text-right font-medium">{t("24h low")}</th>
+            <th scope="col" aria-sort={sort==="volume"?"descending":undefined} className="w-[14%] px-3 py-2 text-right font-medium">
+              <button type="button" onClick={() => onSort("volume")} className={"inline-flex items-center gap-1 "+(sort==="volume"?"text-brand-accent":"hover:text-brand-text")}>{t("24h turnover (USDT)")}{sort==="volume"?<ChevronDown aria-hidden="true" className="size-3 shrink-0"/>:null}</button>
+            </th>
+            <th scope="col" className="w-[13%] px-3 py-2 text-right font-medium">{t("Action")}</th>
           </tr>
         </thead>
         <tbody>
           {markets.map((market) => {
-            const up = market.chg >= 0;
+            const direction=market.chg>0?"up":market.chg<0?"down":"flat";
             const isFavorite = favorites.includes(market.sym);
             return (
-              <tr key={market.sym} className="border-b border-brand-border-subtle last:border-b-0 transition-colors duration-200 hover:bg-brand-surface-hover/50">
+              <tr key={market.sym} className="border-b border-brand-border/50 last:border-b-0 transition-colors duration-200 hover:bg-brand-surface-2">
                 <td className="px-3 py-2.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <TokenIcon symbol={market.sym} className="h-5 w-5 shrink-0" />
@@ -223,23 +173,21 @@ function MarketTable({ markets, locale, loading, error, favorites, onToggleFavor
                   </div>
                 </td>
                 <td className="px-1 py-2.5 text-right">
-                  <span className="font-mono text-[15px] font-bold tabular-nums text-brand-text">{fmtPrice(market.price, locale)}</span>
+                  <span className="market-price text-base tabular-nums text-brand-text">{fmtPrice(market.price, locale)}</span>
                 </td>
                 <td className="px-3 py-2.5 text-right">
-                  <span className={`inline-flex min-w-[64px] items-center justify-center rounded-md px-2 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${up ? "bg-brand-accent/[0.07] text-brand-accent" : "bg-brand-danger/[0.07] text-brand-danger"}`}>
+                  <span className="market-change-chip min-w-16" data-direction={direction}>
                     {fmtChange(market.chg, locale)}
                   </span>
                 </td>
                 <td className="px-3 py-2.5 text-right">
-                  <span className="font-mono text-[12px] tabular-nums text-brand-text-secondary">{fmtPrice(market.high, locale)}</span>
+                  <span className="text-xs tabular-nums text-brand-text-secondary">{fmtPrice(market.high, locale)}</span>
                 </td>
                 <td className="px-3 py-2.5 text-right">
-                  <span className="font-mono text-[12px] tabular-nums text-brand-text-secondary">{fmtPrice(market.low, locale)}</span>
+                  <span className="text-xs tabular-nums text-brand-text-secondary">{fmtPrice(market.low, locale)}</span>
                 </td>
-                <td className="px-3 py-2.5">
-                  <div className="flex justify-end">
-                    <Sparkline high={market.high} low={market.low} price={market.price} up={up} />
-                  </div>
+                <td className="px-3 py-2.5 text-right">
+                  <span className="text-xs tabular-nums text-brand-text-secondary">{fmtTurnover(market.vol,locale)}</span>
                 </td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center justify-end gap-1">
@@ -279,12 +227,21 @@ export function MarketsPage() {
   const locale = localeTags[language];
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const urlQuery = searchParams.get("q") || "";
+  const query = searchParams.get("q") || "";
+  const needle = normalizeMarketQuery(query);
+  const {hash} = useLocation();
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (hash === "#"+MARKET_SEARCH_ID) {
+      searchRef.current?.focus({preventScroll:true});
+      searchRef.current?.select();
+    }
+  }, [hash]);
 
   const [markets, setMarkets] = useState<MarketTicker[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [query, setQuery] = useState(urlQuery);
+  const [refreshKey,setRefreshKey] = useState(0);
   const [filter, setFilter] = useState<MarketFilter>("all");
   const [sort, setSort] = useState<SortKey>("volume");
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -311,7 +268,7 @@ export function MarketsPage() {
         : "Market data is temporarily unavailable. Please try again shortly.");
       setLoading(false);
     },
-  ), []);
+  ), [refreshKey]);
 
   const toggleFavorite = (sym: string) => {
     setFavorites((current) => {
@@ -330,9 +287,9 @@ export function MarketsPage() {
   ];
 
   const visibleMarkets = useMemo(() => {
-    const needle = query.trim().toUpperCase();
     const rows = markets.filter((market) => {
-      if (needle && !market.sym.toUpperCase().includes(needle)) return false;
+      if (needle && ![tradeSymbol(market.sym), getAssetName(market.sym), assetNameLabel(market.sym,t)]
+        .some(value => normalizeMarketQuery(value).includes(needle))) return false;
       if (filter === "favorites") return favorites.includes(market.sym);
       if (filter === "gainers") return market.chg > 0;
       if (filter === "losers") return market.chg < 0;
@@ -341,71 +298,77 @@ export function MarketsPage() {
     return [...rows].sort((a, b) => {
       if (sort === "change") return b.chg - a.chg;
       if (sort === "price") return b.price - a.price;
-      return Number(b.vol) - Number(a.vol);
+      return positiveQuoteTurnover(b.vol) - positiveQuoteTurnover(a.vol);
     });
-  }, [markets, query, filter, favorites, sort]);
+  }, [markets, needle, filter, favorites, sort, t]);
 
 
   return (
-    <div data-testid="public-market-page" className="tone-markets relative mx-auto flex w-full min-w-0 flex-col gap-3 p-4 sm:p-5">
-      {/* Ambient multi-layer glow (subtle, top-right, non-interactive). */}
-      <div aria-hidden="true" className="pointer-events-none absolute -top-20 right-0 h-72 w-72 rounded-full bg-brand-accent/10 blur-[90px]" />
-      <div aria-hidden="true" className="pointer-events-none absolute -top-8 right-10 h-36 w-36 rounded-full bg-brand-accent/20 blur-[45px]" />
-      <header className="relative flex min-w-0 items-center justify-between gap-3">
-        <h1 className="min-w-0 truncate text-[17px] font-semibold leading-tight text-brand-text">{t("Markets")}</h1>
-        <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-brand-text-muted">
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 rounded-full ${error ? "bg-brand-danger" : loading ? "bg-brand-text-disabled" : "bg-brand-accent animate-pulse"}`}
-          />
-          {error ? t("Market unavailable") : loading ? t("Connecting") : t("Live market")}
-        </span>
+    <div data-testid="public-market-page" className="tone-market market-reading-surface relative mx-auto flex w-full min-w-0 flex-col gap-3 p-4 sm:p-5">
+      <header className="flex min-w-0 items-center justify-between gap-3 pb-1">
+        <h1 className="min-w-0 truncate text-xl font-semibold leading-tight text-brand-text sm:text-2xl">{t("Markets")}</h1>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span role="status" className="flex items-center gap-1.5 text-[11px] font-medium text-brand-text-secondary">
+            {!loading?<span aria-hidden="true" className={"size-1.5 rounded-full "+(error?"bg-brand-danger":"bg-brand-accent")}/>:null}
+            {error ? t("Market unavailable") : loading ? t("Connecting") : t("Live market")}
+          </span>
+          {error?<button type="button" className="min-h-11 rounded-lg border border-brand-border px-2.5 text-xs font-semibold text-brand-text hover:bg-brand-surface-2 focus-visible:outline-brand-accent" onClick={()=>{
+            setError("");setMarkets([]);setLoading(true);setRefreshKey(value=>value+1);
+          }}>{t("Retry")}</button>:null}
+        </div>
       </header>
 
       {/* Toolbar: search + filter chips + sort. Single hairline row, no card chrome. */}
       <div className="flex flex-col gap-2">
-        <label className="relative block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-text-muted" />
+        <div role="search" aria-label={t("Markets")} className="relative w-full max-w-[26rem]">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-text-muted" />
           <input
+            ref={searchRef}
+            id={MARKET_SEARCH_ID}
+            type="search"
             value={query}
+            maxLength={80}
+            autoComplete="off"
+            spellCheck={false}
             onChange={(event) => {
               const value = event.target.value;
-              setQuery(value);
-              setSearchParams(value ? { q: value } : {}, { replace: true });
+              const next = new URLSearchParams(searchParams);
+              if (value) next.set("q",value);
+              else next.delete("q");
+              setSearchParams(next, { replace: true });
             }}
-            aria-label={t("Search")}
-            placeholder={t("Search")}
-            className="h-11 w-full min-w-0 rounded-xl border border-white/[0.08] bg-brand-surface-2 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] pl-9 pr-3 text-[13px] text-brand-text placeholder:text-brand-text-muted transition-colors duration-200 focus:border-brand-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/30"
+            aria-label={t("Search symbol")}
+            placeholder={t("Search symbol")}
+            className="h-11 w-full min-w-0 rounded-xl border border-white/[0.08] bg-brand-surface-2 pl-9 pr-3 text-base text-brand-text md:text-sm placeholder:text-brand-text-muted transition-colors duration-200 focus:border-brand-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/30"
           />
-        </label>
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto" role="group" aria-label={t("Spot markets")}>
+        </div>
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+          <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto overscroll-x-contain sm:gap-1" role="group" aria-label={t("Spot markets")}>
             {filters.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 aria-pressed={filter === key}
                 onClick={() => { setFilter(key); if (key === "hot") setSort("volume"); if (key === "gainers" || key === "losers") setSort("change"); }}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
-                  filter === key
-                    ? "border-brand-accent/50 bg-brand-accent/15 text-brand-accent"
-                    : "border-transparent text-brand-text-muted hover:text-brand-text"
-                }`}
+                className="market-filter min-h-11 shrink-0 whitespace-nowrap px-2 text-xs font-medium sm:px-3"
               >
                 {t(label)}
               </button>
             ))}
           </div>
-          <select
-            value={sort}
+          <div className="relative grid size-11 shrink-0 place-items-center rounded-lg border border-brand-border/80 bg-brand-surface-2 text-brand-text-secondary focus-within:ring-2 focus-within:ring-brand-accent/60 md:block md:w-[166px] md:border-0 md:bg-transparent">
+            <SlidersHorizontal aria-hidden="true" className="pointer-events-none size-4 md:hidden"/>
+            <select
+              value={sort}
             onChange={(event) => setSort(event.target.value as SortKey)}
             aria-label={t("Sort by")}
-            className="h-9 w-full shrink-0 rounded-xl border border-white/[0.08] bg-brand-surface-2 px-2.5 text-[11px] text-brand-text outline-none transition-colors duration-200 hover:border-brand-accent/40 focus:border-brand-accent/50 sm:w-[132px]"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 md:static md:rounded-lg md:border md:border-brand-border md:bg-brand-surface-2 md:px-2.5 md:text-xs md:text-brand-text md:opacity-100"
           >
-            <option value="volume">{t("24h volume")}</option>
+            <option value="volume">{t("24h turnover (USDT)")}</option>
             <option value="change">{t("24h change")}</option>
             <option value="price">{t("Last price")}</option>
-          </select>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -414,6 +377,7 @@ export function MarketsPage() {
         locale={locale}
         loading={loading}
         error={error}
+        emptyMessage={needle || (filter !== "all" && markets.length) ? "No matching markets." : "No market pairs are currently available."}
         favorites={favorites}
         onToggleFavorite={toggleFavorite}
         onOpenChart={(sym) => navigate(`/chart/${tradeSymbol(sym)}`)}

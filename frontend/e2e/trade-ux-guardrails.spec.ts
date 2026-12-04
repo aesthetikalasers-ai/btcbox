@@ -158,3 +158,44 @@ test("trade interaction QA mobile spot guest has one order-entry sign-in control
   await expect(page).toHaveURL(/\/trade\/BTCUSDT$/);
   expect(mutations).toEqual([]);
 });
+
+test("desktop spot rail and default picker rank verified pairs by turnover",async ({page},info)=>{
+  test.skip(info.project.name==="mobile-chromium","desktop terminal only");
+  await page.setViewportSize({width:1600,height:900});
+  await mockApis(page,{guest:true,price:"42",vol:"100",asks:ASKS,bids:BIDS});
+  await page.route("**/api/market/pairs",route=>route.fulfill({json:{ok:true,markets:["BTC","ADA","ETH","SOL"].map(base=>({
+    symbol:base+"USDT",base_asset:base,quote_asset:"USDT",enabled:true,trading_enabled:true,
+    price_tick:"0.0001",quantity_step:"0.01",min_quantity:"0.01",min_notional:"1",
+    min_limit_price:null,max_limit_price:null,
+  }))}}));
+  let switched=false;
+  await page.route("**/api/market",route=>{
+    const ts=Math.floor(Date.now()/1000);
+    const markets=[
+      {sym:"BTC",price:42,chg:7,high:45,low:40,vol:switched?"300":"100",source:"provider"},
+      {sym:"ADA",price:1,chg:90,high:1.2,low:.9,vol:"9999999",source:"sample-data"},
+      {sym:"ETH",price:30,chg:-2,high:35,low:20,vol:"250",source:"provider"},
+    ];
+    return route.fulfill({json:{ok:true,markets,data:Object.fromEntries(markets.map(row=>[row.sym,{ts,source:row.source}]))}});
+  });
+  await page.goto("/trade/BTCUSDT");
+  const rail=page.getByRole("complementary",{name:"Markets"});
+  const labels=rail.locator(".term-rail-pair");
+  await expect(labels).toHaveText(["ETH/USDT","BTC/USDT","ADA/USDT","SOL/USDT"]);
+  await expect(rail.locator(".term-rail-row").nth(2).locator(".term-rail-price")).toHaveText("—");
+  await expect(rail.locator(".term-rail-row[aria-current='true']")).toContainText("BTC/USDT");
+  const filter=rail.getByRole("searchbox",{name:"Search BTCBOX"});
+  await filter.fill("eth/usdt");
+  await expect(labels).toHaveText(["ETH/USDT"]);
+  await filter.clear();
+  await page.getByRole("button",{name:"Select market",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"Select market"});
+  await expect(dialog.locator(".term-pair-option__symbol")).toHaveText(["ETH/USDT","BTC/USDT","ADA/USDT","SOL/USDT"]);
+  switched=true;
+  await expect(dialog.locator(".term-pair-option__symbol")).toHaveText(["BTC/USDT","ETH/USDT","ADA/USDT","SOL/USDT"]);
+  await dialog.getByRole("button",{name:"Add to favorites ETH/USDT"}).click();
+  await dialog.getByRole("tab",{name:"Favorites"}).click();
+  await expect(dialog.locator(".term-pair-option__symbol")).toHaveText(["ETH/USDT"]);
+  await dialog.getByRole("button",{name:/ETH\/USDT.*24h volume/}).click();
+  await expect(page).toHaveURL(/\/trade\/ETHUSDT$/);
+});

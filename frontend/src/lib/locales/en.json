@@ -404,6 +404,8 @@
   "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.": "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.",
   "Submit for staff review": "Submit for staff review",
   "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.": "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.",
+  "Crypto withdrawal": "Crypto withdrawal",
+  "Bank withdrawal": "Bank withdrawal",
   "Withdrawal history": "Withdrawal history",
   "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.": "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.",
   "Saved crypto addresses": "Saved crypto addresses",
@@ -1002,6 +1004,7 @@
   "Frequently asked questions": "Frequently asked questions",
   "Unread support replies": "Unread support replies",
   "Loading help articles…": "Loading help articles…",
+  "No help articles yet.": "No help articles yet.",
   "Help articles could not be loaded.": "Help articles could not be loaded.",
   "Help articles are being prepared. You can still send a message to support.": "Help articles are being prepared. You can still send a message to support.",
   "Funding history": "Funding history",
@@ -1931,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "Close order filled, but a position remains. Check Positions.",
   "Position closed.": "Position closed.",
   "Order cancellation confirmed in order history.": "Order cancellation confirmed in order history.",
-  "Reference depth": "Reference depth"
+  "Reference depth": "Reference depth",
+  "Attach photo": "Attach photo",
+  "Remove photo": "Remove photo",
+  "Photo attachment": "Photo attachment",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Choose a JPEG, PNG or WebP image under 8 MB.",
+  "Could not load the photo. Try again.": "Could not load the photo. Try again."
 }

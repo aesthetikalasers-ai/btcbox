@@ -438,8 +438,8 @@ test("guest My account prioritizes sign-in and public shortcuts without empty ca
   await expect(main.getByRole("button", { name: "Create account", exact: true })).toBeInViewport();
   await expect(main.getByText(/^(Estimated account value|Security tier|Fee tier|Affiliate Program|Sign in to view)$/)).toHaveCount(0);
   const shortcuts = main.locator('a[href="/support"], a[href="/trust"], a[href="/orders"], a[href="/settings"], a[href="/rewards"]');
-  await expect(shortcuts).toHaveText(["Support", "Trust centre", "Orders", "Settings", "Referral & Rewards"]);
-  await expect(main.getByRole("link", { name: "Trust centre", exact: true })).toBeInViewport();
+  await expect(shortcuts).toHaveText(["Support", "Orders", "Settings", "Referral & Rewards"]);
+  await expect(main.getByRole("link", { name: "Trust centre", exact: true })).toHaveCount(0);
   await expect(main.getByRole("link", { name: "Support", exact: true })).toBeInViewport();
   await expect(main.getByRole("link", { name: "Referral & Rewards" })).toHaveAttribute("href", "/rewards");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -507,7 +507,7 @@ test("authenticated My account places Orders above secondary links @routing", as
   const orders = main.getByRole("link", { name: "Orders", exact: true });
   await expect(orders).toHaveAttribute("href", "/orders");
   await expect(orders).toBeInViewport();
-  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"], a[href="/rewards"]')).toHaveText(["Orders", "Address book", "Support", "Referral & Rewards"]);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"], a[href="/rewards"]')).toHaveText(["Orders", "Support", "Address book", "Referral & Rewards"]);
   await expect(main.getByRole("button", { name: "Sign out", exact: true })).toBeAttached();
 });
 
@@ -540,12 +540,12 @@ test("My account keeps keyboard focus on Orders while the profile fails and reco
   await retry.click();
   await expect(main.getByText("qa_user", { exact: true })).toBeVisible();
   await expect(orders).toHaveCount(1);
-  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Address book", "Support"]);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Support", "Address book"]);
   await orders.focus();
   await page.keyboard.press("Tab");
-  const addressBook = main.getByRole("link", { name: "Address book", exact: true });
-  await expect(addressBook).toBeFocused();
-  await expect(addressBook).toHaveCSS("box-shadow", /inset/);
+  const history = main.getByRole("link", { name: "Withdrawal history", exact: true });
+  await expect(history).toBeFocused();
+  await expect(history).toHaveCSS("box-shadow", /inset/);
 });
 
 test("My account security shortcuts focus the matching setting without opening a form @routing", async ({ page }) => {
@@ -605,7 +605,9 @@ test("authenticated assets page renders only the mocked account balances", async
   const balances = page.getByTestId("asset-balance-list");
   await expect(balances.getByText("125.50", { exact: true })).toBeVisible();
   await expect(balances.getByText("In orders: 10.00", { exact: true })).toBeVisible();
-  await expect(balances.getByText("USDT", { exact: true })).toBeVisible();
+  await expect(balances.getByRole("paragraph").filter({hasText:/^USDT$/})).toBeVisible();
+  await expect(balances.locator('a[href="/trade/USDTUSDT"]')).toHaveCount(0);
+  await expect(balances.locator('a[href="/trade/BTCUSDT"]')).toBeVisible();
   await expect(balances.getByText("0.002", { exact: true })).toBeVisible();
   await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
   await expect(total.getByText("—", { exact: true })).toBeVisible();
@@ -627,7 +629,7 @@ test("asset privacy hides the total and every row amount through a tab refresh @
 
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(total.getByText("432.10", { exact: true })).toBeVisible();
-  await expect(total.getByText("≈ $432.10", { exact: true })).toBeVisible();
+  await expect(total.getByText("≈ $432.10", { exact: true })).toHaveCount(0);
   await expect(balances.getByText("125.50", { exact: true })).toBeVisible();
   await expect(balances.getByText("In orders: 10.00", { exact: true })).toBeVisible();
   await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
@@ -642,8 +644,8 @@ test("asset privacy hides the total and every row amount through a tab refresh @
     await expect(balances.getByText("In orders: ****", { exact: true })).toHaveCount(2);
     const text = await page.getByRole("main").textContent();
     for (const amount of rawAmounts) expect(text).not.toContain(amount);
-    await expect(balances.getByText("BTC", { exact: true })).toBeVisible();
-    await expect(balances.getByRole("link", { name: "Trade", exact: true })).toHaveCount(2);
+    await expect(balances.getByRole("paragraph").filter({hasText:/^BTC$/})).toBeVisible();
+    await expect(balances.getByRole("link", { name: "Trade", exact: true })).toHaveCount(1);
     await expect(total.getByRole("link", { name: "Withdraw", exact: true })).toHaveAttribute("href", "/withdraw");
   }
 
@@ -1825,4 +1827,236 @@ test("@routing spot terminal direct URL and browser refresh preserve the termina
 test("@routing unknown paths resolve to the explicit 404 page", async ({ page }) => {
   await page.goto("/this-route-does-not-exist");
   await expect(page.getByRole("heading", { name: "Page not found", exact: true })).toBeVisible();
+});
+
+test("My account stays usable while scrolling and names the verified sign-in method @routing", async ({ page }, info) => {
+  const phone = info.project.name === "mobile-chromium";
+  await page.setViewportSize({ width: phone ? 320 : 1280, height: phone ? 600 : 500 });
+  await page.route("**/api/account", route => route.fulfill({ json: {
+    ...authenticatedAccountFixture, username: "", email: "my-fixture@example.invalid",
+    auth_providers: ["google"], kyc: { status: "rejected" },
+  } }));
+  await page.route("**/api/chat/unread", route => route.fulfill({ json: { ok: true, unread: 2 } }));
+  await page.goto("/me");
+  const main = page.getByRole("main");
+  await expect(main.getByText("my-fixture@example.invalid", { exact: true })).toHaveCount(1);
+  await expect(main.getByText(/\*\*\*/)).toHaveCount(0);
+  await expect(main.getByLabel("Unread support replies")).toHaveText("2");
+  await expect(main.getByRole("link", { name: /Linked sign-in methods Google/ })).toBeVisible();
+  const nextSteps = await main.locator('a[href="/orders"],a[href="/withdraw/history"],a[href="/support"],a[href="/kyc"]').allTextContents();
+  expect(nextSteps.slice(0, 4)).toEqual(["Orders", "Withdrawal history", "Support2", "VerificationRejected"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 320 : 1280);
+  const signOut = main.getByRole("button", { name: "Sign out", exact: true });
+  if (phone) {
+    const client = await page.context().newCDPSession(page);
+    const nav = page.getByRole("navigation", { name: "Primary navigation" });
+    await expect(nav).toBeVisible();
+    const bottom = (await nav.boundingBox())!.y;
+    const x = 265, y = Math.floor(bottom - 44);
+    for (let swipe=0; swipe<3; swipe++) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x,y }] });
+      for (let offset=45;offset<=315;offset+=45) {
+        await client.send("Input.dispatchTouchEvent", { type:"touchMove", touchPoints:[{ x,y:y-offset }] });
+        await new Promise(resolve=>setTimeout(resolve, 16));
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    await expect.poll(() => main.evaluate(el => el.scrollTop)).toBeGreaterThan(40);
+    // As well as scrolling, a keyboard-focused action must stay clear of the dock.
+    await signOut.focus();
+    await expect(signOut).toBeFocused();
+    expect((await signOut.boundingBox())!.y + (await signOut.boundingBox())!.height).toBeLessThanOrEqual(bottom);
+  } else {
+    const box = (await main.boundingBox())!;
+    await page.mouse.move(box.x + box.width/2, box.y + box.height/2);
+    const bottom = (await signOut.boundingBox())!;
+    await page.mouse.wheel(0, Math.ceil(Math.max(90, bottom.y + bottom.height - (box.y + box.height) + 28)));
+    await expect.poll(() => main.evaluate(el => el.scrollTop)).toBeGreaterThan(40);
+    await expect(signOut).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("My account uses a shortened wallet identity without duplicating UID @routing", async ({ page }) => {
+  await page.route("**/api/account", route => route.fulfill({ json: {
+    ...authenticatedAccountFixture, username:"", email:"", uid:"wallet-fixture-uid", has_login_password:false,
+    wallet_address:"0x1234567890abcdef1234567890abcdeffe1234", auth_providers:["web3"],
+  } }));
+  await page.goto("/me");
+  const main = page.getByRole("main");
+  await expect(main.getByText("0x1234…1234", { exact:true })).toBeVisible();
+  await expect(main.getByText("wallet-fixture-uid", { exact:true })).toBeVisible();
+  await expect(main.getByRole("link", { name:/Linked sign-in methods Wallet/ })).toBeVisible();
+});
+
+test("My account leads to distinct support, FAQ, and platform information @routing", async ({ page }, info) => {
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 700 });
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/") && request.method() !== "GET") writes.push(request.url());
+  });
+  await page.route("**/api/support/faq", route => route.fulfill({ json: { ok: true, entries: [{
+    id: "synthetic-help", question: "Synthetic help topic", answer: "Synthetic answer about finding history", order: 1,
+  }] } }));
+  await page.goto("/me");
+  await page.getByRole("main").getByRole("link", { name: "Support", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Customer support", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in to contact support" })).toHaveAttribute("href", "/login");
+  await expect(page.getByRole("heading", { name: "Frequently asked questions", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Frequently asked questions", exact: true }).click();
+  await expect(page).toHaveURL(/\/support\/help$/);
+  await expect(page.getByRole("heading", { name: "Frequently asked questions", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in to contact support" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "BTCBOX Help Center", exact: true })).toHaveCount(0);
+  const question = page.getByRole("button", { name: "Synthetic help topic", exact: true });
+  const answer = page.getByText("Synthetic answer about finding history", { exact: true });
+  await expect(question).toHaveAttribute("aria-expanded", "false");
+  await expect(answer).toHaveCount(0);
+  await question.click();
+  await expect(answer).toBeVisible();
+  await page.getByRole("link", { name: "Trust centre", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Trust centre", exact: true })).toBeVisible();
+  for (const href of ["/security", "/transparency", "/fees", "/rules", "/risk"]) {
+    await expect(page.locator(`a[href="${href}"]`).filter({ visible: true })).toHaveCount(1);
+  }
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/support\/help$/);
+  await page.getByRole("link", {name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/support$/);
+  expect(writes).toEqual([]);
+});
+
+test("signed-in support keeps the conversation separate from unavailable public help @routing", async ({ page }, info) => {
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 700 });
+  await page.route("**/api/account", route => route.fulfill({ json: authenticatedAccountFixture }));
+  await page.route("**/api/support/messages", route => route.fulfill({ json: { ok: true, messages: [{
+    id: "not-a-real-message", from: "admin", content: "Synthetic support reply", time: "2026-11-03T00:00:00Z",
+  }] } }));
+  let helpReads = 0;
+  await page.route("**/api/support/faq", route => { helpReads++; return route.fulfill({ status: 503, json: { ok: false } }); });
+  await page.goto("/support");
+  const chat = page.getByRole("log", { name: "Your conversation", exact: true });
+  const help = page.getByRole("region", { name: "Frequently asked questions", exact: true });
+  await expect(chat.getByText("Synthetic support reply", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Type your message (1–2,000 characters)", exact: true })).toBeEnabled();
+  await expect(help).toHaveCount(0);
+  expect(helpReads).toBe(0);
+  await page.getByRole("link", { name: "Frequently asked questions", exact: true }).click();
+  await expect(help.getByRole("alert")).toContainText("Help articles could not be loaded.");
+  await expect(chat).toHaveCount(0);
+  expect(helpReads).toBe(1);
+});
+
+test("asset and My actions keep their icon labels, hit areas, and destinations @routing", async ({ page }, info) => {
+  const mobile=info.project.name==="mobile-chromium";
+  const width=mobile?390:1440;
+  await page.setViewportSize({width,height:900});
+  await page.route("**/api/account",route=>route.fulfill({json:{...authenticatedAccountFixture,valuation_complete:true,totalUsdt:"1554.81"}}));
+  await page.goto("/assets");
+  const total=page.getByRole("region",{name:"Estimated total value"});
+  await expect(total.getByText("1,554.81",{exact:true})).toBeVisible();
+  const eye=total.getByRole("button",{name:"Toggle balance visibility"});
+  expect((await eye.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  const actions=page.getByTestId("asset-primary-actions");
+  for(const [label,path,tone] of [["Deposit","/deposit","deposit"],["Withdraw","/withdraw","withdraw"],["Convert","/convert","convert"],["Earn","/earn","earn"]]){
+    const link=actions.getByRole("link",{name:label,exact:true});
+    await expect(link).toHaveAttribute("href",path);
+    await expect(link.locator("[data-tone="+tone+"]")).toBeVisible();
+    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  }
+  if(process.env.BTC_UI_SCREENSHOTS)await page.getByRole("main").screenshot({path:info.outputPath("assets.png")});
+  await page.goto("/me");
+  const avatar=page.getByTestId("my-account-avatar");
+  await expect(avatar).toHaveText("Q");
+  await expect(avatar).toHaveAttribute("aria-hidden","true");
+  const main=page.getByRole("main");
+  await expect(main.getByRole("link",{name:"Withdrawal history",exact:true})).toHaveAttribute("href","/withdraw/history");
+  const support=main.getByRole("link",{name:"Support",exact:true});
+  const gift=main.getByRole("link",{name:"Referral & Rewards",exact:true});
+  await expect(support.locator('[data-account-icon="/support"] svg')).toBeVisible();
+  await expect(gift.locator('[data-account-icon="/rewards"] svg')).toBeVisible();
+  const copy=main.getByRole("button",{name:"Copy",exact:true});
+  await expect(copy).toHaveText("");
+  expect((await copy.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{
+    configurable:true, value:{writeText:async(value:string)=>{document.body.dataset.copiedUid=value;}},
+  }));
+  await copy.click();
+  await expect(main.getByRole("status").filter({hasText:"Copied"})).toHaveCount(1);
+  await expect(page.locator("body")).toHaveAttribute("data-copied-uid","e2e-user-001");
+  if(process.env.BTC_UI_SCREENSHOTS)await main.screenshot({path:info.outputPath("my.png")});
+});
+
+test("Earn shows unique products, preserves real terms and selects without submitting @routing", async ({page},info)=>{
+  const mobile=info.project.name==="mobile-chromium";
+  const width=mobile?320:1440;
+  await page.setViewportSize({width,height:900});
+  await page.route("**/api/account",route=>route.fulfill({json:authenticatedAccountFixture}));
+  const mutations:string[]=[];
+  await page.route("**/api/earn",route=>{
+    if(route.request().method()!=="GET")mutations.push(route.request().method());
+    return route.fulfill({json:{ok:false}});
+  });
+  await page.route("**/api/earn/products",route=>route.fulfill({json:{
+    ok:true,actions_enabled:true,products:[
+      {product_id:"btc-fixture",asset:"BTC",product_type:"demand",apy_percent:"2.8",term_days:0,early_fee_percent:"0",amount_scale:8},
+      {product_id:"eth-fixture",asset:"ETH",product_type:"fixed",apy_percent:"3.5",term_days:30,early_fee_percent:"1.25",amount_scale:8},
+      {product_id:"usdt-fixture",asset:"USDT",product_type:"demand",apy_percent:"5.2",term_days:0,early_fee_percent:"0",amount_scale:2},
+    ],
+  }}));
+  await page.goto("/earn");
+  const catalog=page.getByTestId("earn-product-list");
+  await expect(catalog.getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByRole("heading",{name:"Available products",exact:true})).toHaveCount(1);
+  await expect(page.getByText("Live catalog entries",{exact:true})).toHaveCount(0);
+  await expect(catalog.getByRole("listitem").first()).toContainText("2.8%");
+  const fixed=catalog.getByRole("listitem").nth(1);
+  await expect(fixed).toContainText("30 days");
+  await expect(fixed).toContainText("1.25%");
+  await fixed.getByRole("button",{name:"Select",exact:true}).click();
+  await expect(fixed.getByRole("button",{name:"Selected",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("combobox",{name:"Product"})).toHaveValue("eth-fixture");
+  expect(mutations).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  if(process.env.BTC_UI_SCREENSHOTS)await page.getByRole("main").screenshot({path:info.outputPath("earn.png")});
+});
+
+test("Rewards distinguishes closed, unavailable, and real eligible account data @routing", async ({page},info)=>{
+  await page.setViewportSize({width:info.project.name==="mobile-chromium"?320:1440,height:850});
+  await page.route("**/api/account",route=>route.fulfill({json:authenticatedAccountFixture}));
+  let state:"closed"|"error"|"eligible"="closed", historyReads=0;
+  await page.route("**/api/referral/profile",route=>{
+    if(state==="closed")return route.fulfill({status:501,json:{ok:false,available:false,code:"REFERRAL_NOT_ENABLED"}});
+    if(state==="error")return route.fulfill({status:503,json:{ok:false}});
+    return route.fulfill({json:{ok:true,profile:{invite_code:"FIXTURE",total_earned:"12.50",asset:"USDT",direct_count:2}}});
+  });
+  await page.route("**/api/referral/commissions",route=>{
+    historyReads++;
+    return route.fulfill({json:{ok:true,records:[{id:"record-fixture",time:"2026-01-01T00:00:00Z",asset:"USDT",amount:"12.50",status:"settled",level:1}]}});
+  });
+  await page.goto("/me");
+  const main=page.getByRole("main");
+  await main.getByRole("link",{name:"Referral & Rewards",exact:true}).click();
+  await expect(main.getByRole("heading",{name:"Referral rewards are not open yet"})).toBeVisible();
+  await expect(main.getByRole("link",{name:"Contact support"})).toHaveAttribute("href","/support");
+  await expect(main.getByRole("heading",{name:"Reward records"})).toHaveCount(0);
+  expect(historyReads).toBe(0);
+  if(process.env.BTC_UI_SCREENSHOTS)await main.screenshot({path:info.outputPath("rewards-closed.png"),animations:"disabled"});
+  state="error";
+  await page.reload();
+  await expect(main.getByRole("alert")).toHaveText("Reward information is temporarily unavailable.");
+  await expect(main.getByRole("heading",{name:"Referral rewards are not open yet"})).toHaveCount(0);
+  state="eligible";
+  await main.getByRole("button",{name:"Try again"}).click();
+  await expect(main.getByRole("heading",{name:"Invite",exact:true})).toBeVisible();
+  await expect(main.getByText("FIXTURE",{exact:true})).toBeVisible();
+  await expect(main.getByText("12.50 USDT",{exact:true})).toHaveCount(2);
+  const copies=main.getByRole("button",{name:"Copy",exact:true});
+  await expect(copies).toHaveCount(2);
+  await expect(copies.first()).toHaveAccessibleDescription("Your invite code");
+  await expect(copies.last()).toHaveAccessibleDescription("Invite link");
+  await expect(copies.first()).toHaveText("");
+  await expect(main.getByText("Settled",{exact:true})).toBeVisible();
+  await expect(main.getByText("0",{exact:true})).toHaveCount(0);
+  expect(historyReads).toBe(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });

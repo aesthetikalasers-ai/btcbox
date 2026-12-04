@@ -419,6 +419,8 @@
   "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.": "财务账本切换尚未启用。你可以查看钱包，但暂时无法提交提现申请。",
   "Submit for staff review": "提交工作人员审核",
   "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.": "申请结果尚未确认。请重新输入资金密码和 2FA 代码，并使用相同请求 ID 重试。",
+  "Crypto withdrawal": "加密提现",
+  "Bank withdrawal": "银行卡提现",
   "Withdrawal history": "提现记录",
   "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.": "跟踪工作人员审核和手动付款进度。审核通过不代表转账已经发出。",
   "Saved crypto addresses": "已保存的加密货币地址",
@@ -1002,6 +1004,7 @@
   "Frequently asked questions": "常见问题",
   "Unread support replies": "未读客服回复",
   "Loading help articles…": "正在加载帮助文章…",
+  "No help articles yet.": "暂无常见问题。",
   "Help articles could not be loaded.": "无法加载帮助文章。",
   "Help articles are being prepared. You can still send a message to support.": "帮助文章正在准备中。你仍可以向客服发送消息。",
   "Funding history": "资金费率历史",
@@ -1931,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "平仓单已成交，但仍有持仓，请查看持仓。",
   "Position closed.": "平仓已确认。",
   "Order cancellation confirmed in order history.": "订单历史已确认撤单。",
-  "Reference depth": "参考深度"
+  "Reference depth": "参考深度",
+  "Attach photo": "添加图片",
+  "Remove photo": "移除图片",
+  "Photo attachment": "图片附件",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "请选择小于 8 MB 的 JPEG、PNG 或 WebP 图片。",
+  "Could not load the photo. Try again.": "图片加载失败，请重试。"
 }
