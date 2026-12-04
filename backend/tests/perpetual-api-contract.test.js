@@ -38,10 +38,14 @@ test('public perpetual catalogue returns the configured minimum notional and fro
   assert.ok(page.includes('selectedMarket.min_notional'));
   assert.ok(page.includes('selectedMarket?.market_quantity_step'));
   assert.ok(page.includes('selectedMarket?.market_min_quantity'));
-  assert.ok(page.includes('if (!closePosition && Number.isFinite(minQuantity)'));
+  const submit = page.slice(page.indexOf('async function submitOrder('), page.indexOf('async function runPositionAction('));
+  assert.match(submit, /const submittedFullClose = !mobileOrder && closePosition/);
+  assert.match(submit, /const submittedReduceOnly = mobileOrder \? mobileSideTab === "close" : reduceOnly/);
+  assert.match(submit, /if \(!submittedFullClose && Number\.isFinite\(minQuantity\) && minQuantity > 0 && Number\(quantity\) < minQuantity\)/);
+  assert.match(submit, /reduceOnly: submittedReduceOnly,\s+closePosition: submittedFullClose/);
   assert.ok(page.includes('const usesMarketLot = orderType === "market" && !reduceOnly && !closePosition'));
   assert.ok(page.includes('Order notional is below the market minimum.'));
-  assert.ok(page.includes('if (!reduceOnly'));
+  assert.match(submit, /if \(!submittedReduceOnly && !submittedFullClose && Number\.isFinite\(minNotional\)/);
 });
 
 test('perpetual public markets fail visibly when disabled or database reads fail', () => {

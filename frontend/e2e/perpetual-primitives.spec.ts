@@ -21,7 +21,7 @@ const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
 const TEXT_MUTED = "rgb(166, 176, 189)"; // --color-brand-text-muted #A6B0BD
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; nextFundingAt?: string; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; nextFundingAt?: string; minQuantity?: string; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
   const acceptedOrders = new Set<unknown>();
   let cancelled = false;
   let closeAccepted = false;
@@ -48,7 +48,7 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
     if (pathname === "/api/perpetual/markets") {
       return json({ ok: true, markets: [{
         symbol: "BTCUSDT", base_asset: "BTC", quote_asset: "USDT", status: "trading", max_leverage: 100,
-        price_tick: "0.01", quantity_step: "0.000001", min_quantity: "0.000001", funding_interval_sec: 28800,
+        price_tick: "0.01", quantity_step: "0.000001", min_quantity: options.minQuantity ?? "0.000001", funding_interval_sec: 28800,
         funding_rate_cap: 0.0075, next_funding_at: options.nextFundingAt, mark_price: "65000", index_price: "65000", min_notional: "5",
       }] });
     }
@@ -221,6 +221,31 @@ test("trade interaction QA perpetual mobile sends the side on the chosen button"
   await form.getByRole("button", { name: "Close short", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]).toMatchObject({ side: "buy", symbol: "BTCUSDT", quantity: "0.0004", reduce_only: true, close_position: false });
+});
+
+test("trade interaction QA compact perpetual validates minimum quantity and opening notional before sending", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { requests, minQuantity: "0.0003" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const form = page.getByTestId("perp-mobile-workspace").locator("form");
+  const price = form.getByRole("textbox", { name: "Price", exact: true });
+  const qty = form.getByRole("textbox", { name: "Quantity", exact: true });
+  const open = form.getByRole("button", { name: "Open long", exact: true });
+  await price.fill("65000");
+  await qty.fill("0.0001");
+  await open.click();
+  await expect(form.getByRole("alert")).toContainText("Quantity is below the market minimum.");
+  expect(requests).toHaveLength(0);
+  await qty.fill("0.0003");
+  await price.fill("1000");
+  await open.click();
+  await expect(form.getByRole("alert")).toContainText("Order notional is below the market minimum.");
+  expect(requests).toHaveLength(0);
+  await price.fill("65000");
+  await open.click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).toMatchObject({ quantity: "0.0003", reduce_only: false, close_position: false });
 });
 
 test("trade interaction QA perpetual cancellation times out, then retry retains the request across refresh", async ({ page }) => {

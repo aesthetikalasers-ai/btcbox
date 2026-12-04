@@ -231,7 +231,7 @@ test("public market provenance keeps server and provider timestamps separate", (
   assert.ok(api.includes("normalizeKlines(payload.klines, payload.source)"));
 });
 
-test("perpetual page labels spot data and funding caps honestly", () => {
+test("perpetual page keeps quote labels and shows only actual funding schedules", () => {
   const page = fs.readFileSync(path.join(root, "features/pages/ContractPage.tsx"), "utf8");
   assert.ok(page.includes('aria-label={t("Reference depth")}'));
   assert.ok(page.includes('hideHeading'));
@@ -242,8 +242,14 @@ test("perpetual page labels spot data and funding caps honestly", () => {
   assert.ok(page.includes("displayPrice = contractMarkPrice ?? validIndexPrice"));
   assert.ok(page.includes("price: m.index_price != null"));
   assert.ok(!page.includes("tickers.find"));
-  assert.ok(page.includes('t("Funding rate cap")'));
-  assert.ok(page.includes("fundingRateCapPct"));
+  assert.ok(!page.includes('t("Funding rate cap")'), "configured cap is not the funding rate shown on the trade page");
+  assert.ok(!page.includes("fundingRateCapPct"));
+  assert.ok(page.includes("new Date(selectedMarket.next_funding_at).getTime()"));
+  assert.ok(page.includes("target === null || !Number.isFinite(target)"));
+  assert.ok(page.includes("{fundingCountdown ? ("));
+  assert.ok(page.includes('data-testid="perp-next-funding"'));
+  const api = fs.readFileSync(path.resolve(root, "../../backend/api-core.js"), "utf8");
+  assert.match(api, /funding_interval_sec,funding_rate_cap,next_funding_at/, "market data still includes the configured cap");
   assert.ok(page.includes('setFundingCountdown("")'));
   assert.ok(!page.includes("Math.ceil(now / (interval * 1000))"));
   assert.ok(page.includes("estimatedMargin === null ? EM_DASH"));
