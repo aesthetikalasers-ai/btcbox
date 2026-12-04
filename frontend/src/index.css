@@ -1770,6 +1770,8 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   justify-content: flex-end;
   pointer-events: none;
 }
+.trade-drawer-root--perpetual { bottom: calc(var(--bf-nav-h) + env(safe-area-inset-bottom)); }
+.trade-drawer-root--perpetual .trade-drawer-grip { touch-action: none; }
 .trade-drawer-root > * { pointer-events: auto; }
 .trade-drawer-panel {
   display: flex;
@@ -1784,6 +1786,9 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   transition: height .2s ease;
 }
 .trade-drawer-root.is-dragging .trade-drawer-panel { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .trade-drawer-root--perpetual .trade-drawer-panel { transition: none; }
+}
 .trade-drawer-handle { touch-action: none; cursor: grab; }
 .trade-drawer-handle:active { cursor: grabbing; }
 /* Tablet compact mode has no fixed mobile navigation, so dock the chart to the viewport edge. */

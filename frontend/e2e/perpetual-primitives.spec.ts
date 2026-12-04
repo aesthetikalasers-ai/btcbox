@@ -21,7 +21,7 @@ const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
 const TEXT_MUTED = "rgb(166, 176, 189)"; // --color-brand-text-muted #A6B0BD
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; nextFundingAt?: string; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
   const acceptedOrders = new Set<unknown>();
   let cancelled = false;
   let closeAccepted = false;
@@ -49,7 +49,7 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
       return json({ ok: true, markets: [{
         symbol: "BTCUSDT", base_asset: "BTC", quote_asset: "USDT", status: "trading", max_leverage: 100,
         price_tick: "0.01", quantity_step: "0.000001", min_quantity: "0.000001", funding_interval_sec: 28800,
-        funding_rate_cap: 0.0075, mark_price: "65000", index_price: "65000", min_notional: "5",
+        funding_rate_cap: 0.0075, next_funding_at: options.nextFundingAt, mark_price: "65000", index_price: "65000", min_notional: "5",
       }] });
     }
     if (pathname === "/api/perpetual/order" && route.request().method() === "POST") {
@@ -121,7 +121,7 @@ test("perpetual form controls and empty states keep their primitive styles", asy
       paddingRight: s.paddingRight,
     };
   });
-  expect(control.height).toBe("40px");
+  expect(control.height).toBe("36px");
   expect(control.borderTopWidth).toBe("1px");
   expect(control.backgroundColor).toBe(SURFACE_2);
   // appearance-none removes the native indicator, so the arrow has to be drawn.
@@ -212,15 +212,15 @@ test("trade interaction QA perpetual mobile sends the side on the chosen button"
   const qty = form.getByRole("textbox", { name: "Quantity", exact: true });
   await price.fill("65000");
   await qty.fill("0.001");
-  await form.getByRole("button", { name: "Sell", exact: true }).click();
+  await form.getByRole("button", { name: "Open short", exact: true }).click();
   await expect(form.getByText(/Order submitted/)).toBeVisible();
   expect(requests[0]).toMatchObject({ side: "sell", symbol: "BTCUSDT", reduce_only: false, close_position: false });
   await form.getByRole("button", { name: "Close position", exact: true }).click();
   await price.fill("65000");
-  await qty.fill("0.001");
+  await qty.fill("0.0004");
   await form.getByRole("button", { name: "Close short", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
-  expect(requests[1]).toMatchObject({ side: "buy", symbol: "BTCUSDT", reduce_only: true, close_position: true });
+  expect(requests[1]).toMatchObject({ side: "buy", symbol: "BTCUSDT", quantity: "0.0004", reduce_only: true, close_position: false });
 });
 
 test("trade interaction QA perpetual cancellation times out, then retry retains the request across refresh", async ({ page }) => {
@@ -268,7 +268,7 @@ for (const denyFirstRetry of [false, true]) {
     const form = workspace.locator("form");
     await form.getByRole("textbox", { name: "Price", exact: true }).fill("64999");
     await form.getByRole("textbox", { name: "Quantity", exact: true }).fill("0.001");
-    await form.getByRole("button", { name: phone ? "Buy" : "Long", exact: true }).last().click();
+    await form.getByRole("button", { name: phone ? "Open long" : "Long", exact: true }).last().click();
     const pending = workspace.getByTestId("perp-pending-order");
     await expect(pending.getByRole("alert")).toContainText("We couldn't confirm whether this order was accepted");
     await expect(form).toHaveCount(0);
@@ -288,5 +288,61 @@ for (const denyFirstRetry of [false, true]) {
     await page.reload();
     await expect(form.getByRole("textbox", { name: "Quantity", exact: true })).toBeVisible();
     await expect(pending).toHaveCount(0);
+  });
+}
+
+test("mobile compact controls keep real order options and remove the market price placeholder", async ({ page }) => {
+  test.skip(test.info().project.name !== "mobile-chromium");
+  await mockEmptyPerpetualWorkspace(page);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 734 });
+    await page.goto("/contract");
+    const form = page.getByTestId("perp-mobile-workspace").locator("form");
+    const leverage = form.getByRole("combobox", { name: "Leverage" });
+    await expect(leverage).toBeVisible();
+    const openTab = form.getByRole("button", { name: "Open position", exact: true });
+    await expect(openTab).toBeVisible();
+    expect((await openTab.boundingBox())!.height).toBe(32);
+    expect((await leverage.boundingBox())!.height).toBe(32);
+    await expect(form.getByRole("button", { name: "Cross", exact: true })).toHaveCount(0);
+    await leverage.selectOption("20");
+    await expect(leverage).toHaveValue("20");
+    const type = form.getByRole("combobox", { name: "Order type" });
+    await type.selectOption("market");
+    await expect(form.getByRole("textbox", { name: "Price", exact: true })).toHaveCount(0);
+    await expect(form.getByRole("textbox", { name: "Initial margin", exact: true })).toBeVisible();
+    await expect(form.getByRole("textbox", { name: "Quantity", exact: true })).toBeVisible();
+    const long = await form.getByRole("button", { name: "Open long", exact: true }).boundingBox();
+    const short = await form.getByRole("button", { name: "Open short", exact: true }).boundingBox();
+    expect(long!.width).toBe(short!.width);
+    expect(long!.y + long!.height).toBeLessThan(short!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await type.selectOption("limit");
+    await expect(form.getByRole("textbox", { name: "Price", exact: true })).toBeVisible();
+  }
+});
+
+for (const funding of ["missing", "expired", "future"] as const) {
+  test(`mobile funding shows only a real future settlement: ${funding}`, async ({ page }) => {
+    test.skip(test.info().project.name !== "mobile-chromium");
+    const nextFundingAt = funding === "missing" ? undefined :
+      new Date(Date.now() + (funding === "future" ? 3_600_000 : -60_000)).toISOString();
+    await mockEmptyPerpetualWorkspace(page, { nextFundingAt });
+    await page.addInitScript(() => localStorage.setItem("btcbox-language", "zh-CN"));
+    await page.setViewportSize({width:390, height:734});
+    await page.goto("/contract");
+    const work = page.getByTestId("perp-mobile-workspace");
+    const select = work.locator("#mobile-order-type");
+    await expect(select).toBeVisible();
+    await expect(select.locator('option[value="market"]')).toHaveText("市价");
+    await expect(work.getByText("逐仓",{exact:true})).toBeVisible();
+    await expect(work.getByText("全仓",{exact:true})).toHaveCount(0);
+    await work.getByRole("button",{name:"平仓",exact:true}).click();
+    await expect(work.getByRole("button",{name:"平多",exact:true})).toBeVisible();
+    await expect(work.getByRole("button",{name:"平空",exact:true})).toBeVisible();
+    const countdown = work.getByTestId("perp-next-funding");
+    if (funding === "future") await expect(countdown).toHaveText(/\d{2}:\d{2}:\d{2}/);
+    else await expect(countdown).toHaveCount(0);
+    await expect(work.getByText("0.7500%", {exact: false})).toHaveCount(0);
   });
 }

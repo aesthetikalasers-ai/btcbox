@@ -1,6 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "@radix-ui/react-dialog";
-import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, Inbox, Minus, Plus, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
+import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, Inbox, Minus, Plus, TriangleAlert } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
@@ -36,6 +36,7 @@ import { useMarketStreamEvent } from "../../lib/useMarketStreamEvent";
 import { OrderBookDepth } from "../trade/OrderBookDepth";
 import { aggregateLevels, precisionOptionsFor, type DepthPrecision } from "../trade/TerminalOrderBook";
 import { ChartDrawer } from "../trade/ChartDrawer";
+import { usePerpInputVisibility } from "../trade/usePerpInputVisibility";
 import { KlinePanel } from "../trade/KlinePanel";
 import { BottomOrderPanel, BottomPanelEmpty } from "../trade/BottomOrderPanel";
 import { cn } from "../../lib/utils";
@@ -149,6 +150,9 @@ function sideBadge(side: string, t: (value: string) => string) {
 
 
 export function ContractPage() {
+  const compactWorkspace = useRef<HTMLDivElement>(null);
+  const chartDock = useRef<HTMLDivElement>(null);
+  usePerpInputVisibility(compactWorkspace, chartDock);
   const { t, language } = useI18n();
   const { status } = useAuth();
   const { openAuthDialog } = useAuthDialog();
@@ -280,10 +284,6 @@ export function ContractPage() {
     },
   });
 
-  const fundingRateCapPct = selectedMarket?.funding_rate_cap !== undefined && selectedMarket.funding_rate_cap !== null
-    ? `≤ ${(Number(selectedMarket.funding_rate_cap) * 100).toFixed(4)}%`
-    : EM_DASH;
-
   // Polled depth snapshot. The SSE stream is the primary path, but a blocked or
   // provider-starved stream must not leave the panel empty: the desktop book used
   // to sit on "待機中…" forever while `/api/depth` was answering normally. Same
@@ -320,6 +320,12 @@ export function ContractPage() {
     && Date.now() - liveDepth.updatedAt <= 90_000;
   const displayBook: { bids: [string, string][]; asks: [string, string][] } | null =
     streamDepthFresh ? liveDepth.data : (depthSnapshotStale ? null : depthSnapshot ?? null);
+  const depthState = liveDepth.state;
+  const pickDepthPrice = (selectedPrice: number | string, selectedSide?: "buy" | "sell") => {
+    setOrderType("limit");
+    if (selectedSide) setSide(selectedSide);
+    setPrice(String(selectedPrice));
+  };
 
   const mobileDepthBook = displayBook;
 
@@ -401,8 +407,8 @@ export function ContractPage() {
       return;
     }
     const fmt = (ms: number) => {
-      if (ms <= 0) return "00:00:00";
-      const total = Math.floor(ms / 1000);
+      if (ms <= 0) return "";
+      const total = Math.ceil(ms / 1000);
       const h = Math.floor(total / 3600);
       const m = Math.floor((total % 3600) / 60);
       const s = total % 60;
@@ -595,14 +601,19 @@ export function ContractPage() {
     setSubmitOk("");
     if (orderType === "limit" && (!price || Number(price) <= 0)) { setSubmitError(t("Enter a valid price.")); return; }
     if (!quantity || Number(quantity) <= 0) { setSubmitError(t("Enter a valid quantity.")); return; }
+    // The compact form accepts an explicit quantity; never inherit desktop
+    // full-close mode after a breakpoint change.
+    const mobileOrder = compactWorkspace.current?.contains(event.currentTarget) === true;
+    const submittedReduceOnly = mobileOrder ? mobileSideTab === "close" : reduceOnly;
+    const submittedFullClose = !mobileOrder && closePosition;
     const minQuantity = Number(selectedMinQuantity);
-    if (!closePosition && Number.isFinite(minQuantity) && minQuantity > 0 && Number(quantity) < minQuantity) {
+    if (!submittedFullClose && Number.isFinite(minQuantity) && minQuantity > 0 && Number(quantity) < minQuantity) {
       setSubmitError(t("Quantity is below the market minimum."));
       return;
     }
     const minNotional = Number(selectedMarket.min_notional);
     const referencePrice = orderType === "limit" ? Number(price) : Number(selectedMarket.mark_price);
-    if (!reduceOnly && !closePosition && Number.isFinite(minNotional) && minNotional > 0 &&
+    if (!submittedReduceOnly && !submittedFullClose && Number.isFinite(minNotional) && minNotional > 0 &&
         Number.isFinite(referencePrice) && referencePrice > 0 &&
         referencePrice * Number(quantity) < minNotional) {
       setSubmitError(t("Order notional is below the market minimum."));
@@ -615,8 +626,8 @@ export function ContractPage() {
       price: orderType === "limit" ? price.trim() : undefined,
       quantity: quantity.trim(),
       leverage: effectiveLeverage,
-      reduceOnly,
-      closePosition,
+      reduceOnly: submittedReduceOnly,
+      closePosition: submittedFullClose,
       clientOrderId: window.crypto.randomUUID(),
     };
     await sendPerpOrder(intent, orderStorageKey, false);
@@ -725,7 +736,7 @@ export function ContractPage() {
     <div className="space-y-2 rounded-lg border border-brand-border bg-brand-surface p-3" data-testid="perp-pending-order">
       <p role={busy ? "status" : "alert"} className="text-xs text-brand-text-secondary">{busy ? t("Submitting…") : t(PENDING_PERP_ORDER)}</p>
       <p className="break-words text-xs font-semibold text-brand-text">{currentSavedOrder.intent.symbol} · {currentSavedOrder.intent.side === "buy" ? t("Buy") : t("Sell")} · {currentSavedOrder.intent.quantity}{currentSavedOrder.intent.price ? " @ " + currentSavedOrder.intent.price : ""}</p>
-      <p className="text-xs text-brand-text-secondary">{currentSavedOrder.intent.type === "limit" ? t("Limit") : t("Market")} · {currentSavedOrder.intent.leverage}×
+      <p className="text-xs text-brand-text-secondary">{currentSavedOrder.intent.type === "limit" ? t("Limit") : t("Market order")} · {currentSavedOrder.intent.leverage}×
         {currentSavedOrder.intent.closePosition ? " · " + t("Close position") : currentSavedOrder.intent.reduceOnly ? " · " + t("Reduce only") : ""}
       </p>
       <Button type="button" className="min-h-11 w-full whitespace-normal" disabled={busy || actionBusy || marketsFallback} onClick={() => {
@@ -938,7 +949,7 @@ export function ContractPage() {
                   orderType === kind ? "bg-brand-surface text-brand-text shadow-sm" : "text-brand-text-muted hover:text-brand-text",
                 )}
               >
-                {kind === "limit" ? t("Limit") : t("Market")}
+                {kind === "limit" ? t("Limit") : t("Market order")}
               </button>
             ))}
           </div>
@@ -970,7 +981,7 @@ export function ContractPage() {
 
           <div className="rounded-md border border-brand-border/60 bg-brand-surface-2/30 px-2.5 py-2">
             <div className="mb-1.5 flex items-center justify-end">
-              <span className="rounded bg-brand-surface px-1.5 py-0.5 text-[10px] font-medium text-brand-text-muted">{t("Cross")}</span>
+              <span className="rounded bg-brand-surface px-1.5 py-0.5 text-[10px] font-medium text-brand-text-muted">{t("Isolated")}</span>
             </div>
             <div className="grid gap-1" role="group" aria-label={t("Leverage")} data-testid="perp-desktop-leverage-pills"
               style={{ gridTemplateColumns: `repeat(${leverageOptions.length}, minmax(0, 1fr))` }}>
@@ -1047,41 +1058,32 @@ export function ContractPage() {
   // Leverage pills that this market actually supports (BTC 100×, ETH 75×, others
   // 50×). Rendered as an equal-width grid so "20×" can never be clipped on 393px.
   const mobileOrderEntry = (
-    <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full flex-col gap-1.5 text-brand-text">
+    <form onSubmit={(e) => void submitOrder(e)} className="compact-trade-form flex h-full min-w-0 flex-col gap-1 text-brand-text">
       {/* 开仓 / 平仓 胶囊切换（币安风格大胶囊） */}
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-brand-surface-2 p-[3px]" role="group" aria-label={t("Position intent")}>
+      <div className="grid grid-cols-2 rounded-[5px] bg-brand-surface-2 p-0.5" role="group" aria-label={t("Position intent")}>
         {(["open", "close"] as const).map((kind) => (
           <button key={kind} type="button" aria-pressed={mobileSideTab === kind}
-            onClick={() => { setMobileSideTab(kind); setReduceOnly(kind === "close"); setClosePosition(kind === "close"); }}
-            className={cn("min-h-9 rounded-md py-2 text-[13px] leading-none font-semibold transition-colors", mobileSideTab === kind ? "bg-brand-surface-hover text-brand-text" : "text-brand-text-muted hover:text-brand-text")}>
+            onClick={() => { setMobileSideTab(kind); setReduceOnly(kind === "close"); setClosePosition(false); }}
+            className={cn("h-8 min-w-0 rounded-[4px] px-0.5 text-[11px] leading-tight font-semibold transition-colors", mobileSideTab === kind ? "bg-brand-surface-hover text-brand-text" : "text-brand-text-muted hover:text-brand-text")}>
             {kind === "open" ? t("Open position") : t("Close position")}
           </button>
         ))}
       </div>
 
-      {/* 全仓（固定）+ 杠杆数值（币安式两键），档位横排独占整行避免窄列溢出 */}
       <div className="grid grid-cols-2 gap-1">
-        <button type="button"
-          className="flex h-10 items-center justify-between rounded-lg bg-brand-surface-2 px-3 text-[13px] leading-none font-medium text-brand-text">
-          <span>{t("Cross")}</span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-brand-text-muted" aria-hidden="true" />
-        </button>
-        <button type="button"
-          className="flex h-10 items-center justify-between rounded-lg bg-brand-surface-2 px-3 text-[13px] leading-none font-semibold text-brand-accent">
-          <span className="tabular-nums">{effectiveLeverage}×</span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-brand-text-muted" aria-hidden="true" />
-        </button>
-      </div>
-      {/* 杠杆档位：4 列等宽网格（10× / 20× / 50× / 100×），窄屏不截断 */}
-      <div className="grid h-8 items-center justify-items-center gap-1 rounded-lg bg-brand-surface-2 p-1" role="group" aria-label={t("Leverage")} data-testid="perp-leverage-pills"
-        style={{ gridTemplateColumns: `repeat(${leverageOptions.length}, minmax(0, 1fr))` }}>
-        {leverageOptions.map((n) => (
-          <button key={n} type="button" onClick={() => setLeveragePills(n)}
-            className={cn("flex h-full w-full max-w-[34px] min-w-0 items-center justify-center rounded-md px-0.5 text-[10px] font-semibold leading-none tabular-nums transition-colors",
-              effectiveLeverage === n ? "bg-brand-accent text-[#05201A]" : "text-brand-text-muted hover:text-brand-text")}>
-            {n}×
-          </button>
-        ))}
+        <span className="flex h-8 min-w-0 items-center justify-center rounded-[4px] bg-brand-surface-2 px-1 text-[11px] text-brand-text-muted">
+          {t("Isolated")}
+        </span>
+        <div className="relative min-w-0">
+          <select aria-label={t("Leverage")} data-testid="perp-mobile-leverage"
+            value={effectiveLeverage} onChange={(event) => setLeveragePills(Number(event.target.value))}
+            className="h-8 !min-h-8 w-full appearance-none rounded-[4px] bg-brand-surface-2 pl-2 pr-5 !text-[11px] font-semibold tabular-nums text-brand-text focus-visible:outline-1 focus-visible:outline-brand-accent">
+            {Array.from(new Set([1, effectiveLeverage, ...leverageOptions])).sort((x, y) => x - y).map((n) => (
+              <option key={n} value={n}>{n}×</option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-1.5 top-2.5 h-3 w-3 text-brand-text-muted" aria-hidden="true" />
+        </div>
       </div>
 
       {/* 委托类型 Select（币安风格） */}
@@ -1091,49 +1093,42 @@ export function ContractPage() {
           id="mobile-order-type"
           value={orderType}
           onChange={(event) => setOrderType(event.target.value as "limit" | "market")}
-          className="h-10 w-full rounded-lg bg-brand-surface-2 pl-3 text-[13px] font-medium text-brand-text"
+          className="h-9 !min-h-9 w-full rounded-[4px] bg-brand-surface-2 pl-2 text-xs font-medium text-brand-text"
         >
-          <option value="market">{t("Market")}</option>
+          <option value="market">{t("Market order")}</option>
           <option value="limit">{t("Limit")}</option>
         </Select>
       </div>
 
-      {/* 价格 / 市价提示 输入（币安风格） */}
-      <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
-        {orderType === "market" ? (
-          <input type="text" disabled
-            placeholder={t("Filled at the best available market price")}
-            aria-label={t("Price")}
-            className="w-full bg-transparent text-[13px] font-medium text-brand-text-muted outline-none placeholder:text-brand-text-muted" />
-        ) : (
+      {orderType === "limit" ? (
+        <div className="flex h-9 min-w-0 items-center justify-between rounded-[4px] bg-brand-surface-2 px-2">
           <input type="text" inputMode="decimal" value={price}
             onChange={(e) => setPrice(sanitizeDecimal(e.target.value, priceDecimals))}
-            placeholder={markPrice === null ? t("Price") : money(markPrice, "en-US", 2)}
-            aria-label={t("Price")}
-            className="w-full bg-transparent font-mono text-[13px] font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
-        )}
-        <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">USDT ▾</span>
-      </div>
+            placeholder={t("Price")} aria-label={t("Price")}
+            className="w-full min-w-0 bg-transparent font-mono text-xs font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
+          <span className="ml-1 shrink-0 text-[10px] text-brand-text-muted">USDT</span>
+        </div>
+      ) : null}
 
       {/* 市价模式：初始保证金 (USDT) 输入（币安风格） */}
       {orderType === "market" ? (
-        <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
+        <div className="flex h-9 min-w-0 items-center justify-between rounded-[4px] bg-brand-surface-2 px-2">
           <input type="text" inputMode="decimal" value={marginInput}
             onChange={(e) => handleMarginChange(e.target.value)}
             placeholder={t("Initial margin")} aria-label={t("Initial margin")}
-            className="w-full bg-transparent font-mono text-[13px] font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
-          <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">USDT</span>
+            className="w-full min-w-0 bg-transparent font-mono text-xs font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
+          <span className="ml-1 shrink-0 text-[10px] font-medium text-brand-text-muted">USDT</span>
         </div>
       ) : null}
 
       {/* 数量 (BTC) 输入（币安风格） */}
-      <div className="flex h-9 items-center justify-between rounded-lg bg-brand-surface-2 px-3">
+      <div className="flex h-9 min-w-0 items-center justify-between rounded-[4px] bg-brand-surface-2 px-2">
         <input type="text" inputMode="decimal" value={quantity}
           onChange={(e) => setQuantity(sanitizeDecimal(e.target.value, quantityDecimals))}
-          placeholder={selectedMarket ? `${selectedMinQuantity}` : "0.0000"}
+          placeholder={t("Quantity")}
           aria-label={t("Quantity")}
-          className="w-full bg-transparent font-mono text-[13px] font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
-        <span className="ml-2 shrink-0 text-[11px] font-medium text-brand-text-muted">{selectedMarket?.base_asset ?? "BTC"}</span>
+          className="w-full min-w-0 bg-transparent font-mono text-xs font-medium tabular-nums outline-none placeholder:text-brand-text-muted" />
+        <span className="ml-1 shrink-0 text-[10px] font-medium text-brand-text-muted">{selectedMarket?.base_asset ?? "BTC"}</span>
       </div>
 
       {/* 百分比快速下单（币安风格：菱形手柄 + 小圆点轨道） */}
@@ -1191,22 +1186,16 @@ export function ContractPage() {
       </div>
 
       {/* 可开保证金（币安节奏：开多按钮上方） */}
-      <div className="flex justify-between text-[12px] tabular-nums"><span className="text-brand-text-muted">{t("Open margin")}</span><span className="text-brand-text">{estimatedMargin === null ? EM_DASH : `${money(estimatedMargin, locale, 2)} USDT`}</span></div>
+      <div className="flex justify-between text-[11px] tabular-nums"><span className="text-brand-text-muted">{t("Open margin")}</span><span className="text-brand-text">{estimatedMargin === null ? EM_DASH : `${money(estimatedMargin, locale, 2)} USDT`}</span></div>
 
-      {/* 开多 / 开空 按钮：与桌面端下单卡一致地左右并排，底部不再被常驻 K 线
-          折叠条遮挡（垂直堆叠时最后一颗按钮会落在折叠条下方）。
-          标签用「買い/売り」+ 方向图标而不是「ロング（買い）」：93px 宽的半栏放不下
-          带括号的长标签，会被截断成「ロング…」。 */}
-      <div className="grid grid-cols-2 gap-1">
+      <div className="grid gap-1.5">
         <button type="submit" name="side" value="buy" disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
-          className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-success text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
-          <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Buy") : t("Close short")}</span>
-          <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          className="flex h-10 w-full items-center justify-center rounded-[5px] bg-brand-success px-1 text-xs font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
+          {mobileSideTab === "open" ? t("Open long") : t("Close short")}
         </button>
         <button type="submit" name="side" value="sell" disabled={busy || actionBusy || !currentSavedOrder || marketsFallback}
-          className="flex h-10 w-full items-center justify-center gap-1 rounded-lg bg-brand-danger text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
-          <span className="whitespace-nowrap">{mobileSideTab === "open" ? t("Sell") : t("Close long")}</span>
-          <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          className="flex h-10 w-full items-center justify-center rounded-[5px] bg-brand-danger px-1 text-xs font-bold text-white transition hover:opacity-90 active:scale-[0.99] disabled:opacity-60">
+          {mobileSideTab === "open" ? t("Open short") : t("Close long")}
         </button>
       </div>
 
@@ -1365,24 +1354,19 @@ export function ContractPage() {
           <>
             <div className="xl:hidden">
               {/* 左右双栏：左下单 + 右紧凑盘口（底边严格齐平），顶部加呼吸间距 */}
-              <div data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2 border-t border-brand-border/40 px-4 pt-2">
+              <div ref={compactWorkspace} data-testid="perp-mobile-workspace" className="compact-trade-form mt-2.5 grid grid-cols-2 items-stretch gap-2 border-t border-brand-border/40 px-4 pt-2">
                 {/* 左：移动端紧凑下单表单 */}
                 <div className="flex min-w-0 flex-col">{signedOut ? guestOrderEntry : pendingOrderEntry ?? mobileOrderEntry}</div>
 
                 {/* 右：Binance 紧凑盘口（顶部对齐；底部预留 36px 折叠条 + 32px 呼吸间距，
                     精度/视图控件在首屏即可点击，不被常驻 K 线折叠条盖住；右侧保留 12px 呼吸边距） */}
                 <div role="region" aria-label={t("Reference depth")} className="flex min-w-0 flex-col justify-start pr-3 pb-[68px] text-[11px] tabular-nums">
-                  {/* 资金费率上限与下一次结算时间分开显示，避免把上限误读为当前资金费率。 */}
-                  <div className="space-y-0.5 pb-1 text-[11px]">
-                    <div className="flex items-start justify-between gap-1">
-                      <span className="min-w-0 break-words text-brand-text-muted">{t("Funding rate cap")}</span>
-                      <span className="font-mono font-semibold tabular-nums text-brand-text-secondary">{fundingRateCapPct}</span>
+                  {fundingCountdown ? (
+                    <div className="flex items-center justify-between gap-1 pb-1" data-testid="perp-next-funding">
+                      <span className="min-w-0 text-brand-text-muted">{t("Next funding")}</span>
+                      <span className="shrink-0 font-mono tabular-nums text-brand-text-secondary">{fundingCountdown}</span>
                     </div>
-                    <div className="flex items-start justify-between gap-1">
-                      <span className="min-w-0 break-words text-brand-text-muted">{t("Next funding")}</span>
-                      <span className="font-mono tabular-nums text-brand-text-muted">{fundingCountdown || "—"}</span>
-                    </div>
-                  </div>
+                  ) : null}
 
                   {/* 表头（币安风格：币种名 + 单位分两行） */}
                   <div className="grid grid-cols-[1.1fr_0.9fr] border-b border-white/5 pb-0.5 font-semibold leading-tight text-[10px] text-brand-text-muted">
@@ -1396,7 +1380,7 @@ export function ContractPage() {
                       // from a real book to anyone pricing an order from it.
                       return (
                         <div className="flex min-h-[140px] items-center justify-center px-2 text-center text-[11px] leading-snug text-brand-text-muted" role="status">
-                          {liveDepth.state === "degraded" ? t("Order book is temporarily unavailable.") : t("Waiting for the order book…")}
+                          {depthState === "degraded" ? t("Order book is temporarily unavailable.") : t("Waiting for the order book…")}
                         </div>
                       );
                     }
@@ -1421,11 +1405,11 @@ export function ContractPage() {
                     return (
                       <>
                         <div className="flex flex-col space-y-0.5">
-                          {asks.map((row, i) => {
+                          {asks.map((row) => {
                             const depth = max ? (Number(row[1]) / max) * 100 : 0;
                             return (
-                              <div key={`a${i}`} data-side="ask" role="button" tabIndex={0} aria-label={`${t("Sell")} ${fmtPrice(row[0])}`}
-                                onClick={() => { setOrderType("limit"); setSide("sell"); setPrice(String(row[0])); }}
+                              <div key={`a${row[0]}`} data-side="ask" role="button" tabIndex={0} aria-label={`${t("Sell")} ${fmtPrice(row[0])}`}
+                                onClick={() => pickDepthPrice(row[0], "sell")}
                                 className="relative grid cursor-pointer grid-cols-[1.1fr_0.9fr] h-[24px] leading-[24px] text-[11px] transition-colors hover:brightness-125">
                                 <span className="absolute inset-y-0 right-0 bg-brand-danger/15 transition-all duration-150" style={{ width: `${depth}%` }} />
                                 <span className="relative text-left text-brand-danger">{fmtPrice(row[0])}</span>
@@ -1435,18 +1419,18 @@ export function ContractPage() {
                           })}
                         </div>
                         <div className="my-0.5 text-center leading-tight">
-                          <button type="button" onClick={() => { setOrderType("limit"); if (depthMid !== undefined) setPrice(String(depthMid)); }}
+                          <button type="button" onClick={() => { if (depthMid !== undefined) pickDepthPrice(depthMid); }}
                             aria-label={`${t("Last price")} ${fmtPrice(depthMid)}`}
                             className="mx-auto block cursor-pointer text-[17px] font-bold leading-none text-brand-success hover:brightness-125">
                             {fmtPrice(depthMid)}
                           </button>
                         </div>
                         <div className="flex flex-col space-y-0.5">
-                          {bids.map((row, i) => {
+                          {bids.map((row) => {
                             const depth = max ? (Number(row[1]) / max) * 100 : 0;
                             return (
-                              <div key={`b${i}`} data-side="bid" role="button" tabIndex={0} aria-label={`${t("Buy")} ${fmtPrice(row[0])}`}
-                                onClick={() => { setOrderType("limit"); setSide("buy"); setPrice(String(row[0])); }}
+                              <div key={`b${row[0]}`} data-side="bid" role="button" tabIndex={0} aria-label={`${t("Buy")} ${fmtPrice(row[0])}`}
+                                onClick={() => pickDepthPrice(row[0], "buy")}
                                 className="relative grid cursor-pointer grid-cols-[1.1fr_0.9fr] h-[24px] leading-[24px] text-[11px] transition-colors hover:brightness-125">
                                 <span className="absolute inset-y-0 right-0 bg-brand-success/15 transition-all duration-150" style={{ width: `${depth}%` }} />
                                 <span className="relative text-left text-brand-success">{fmtPrice(row[0])}</span>
@@ -1499,7 +1483,7 @@ export function ContractPage() {
                 <KlinePanel symbol={selectedMarket?.symbol ?? symbol ?? "BTCUSDT"} height={468} />
               </section>
               <section aria-label={t("Reference depth")} className="min-w-[300px] overflow-hidden rounded-xl">
-                <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={liveDepth.state} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} hideHeading onPriceSelect={(selectedPrice, selectedSide) => { setOrderType("limit"); if (selectedSide) setSide(selectedSide); setPrice(String(selectedPrice)); }} /></div>
+                <div className="h-full min-h-[500px]"><OrderBookDepth mid={depthMid} book={displayBook} streamState={depthState} baseAsset={baseAsset} levels={8} compact midLabel={displayPriceLabel} hideHeading onPriceSelect={pickDepthPrice} /></div>
               </section>
               <section aria-label={t("Place order")} className="min-w-[350px] overflow-hidden rounded-xl border border-brand-border bg-brand-surface">
                 <div className="max-h-[500px] overflow-y-auto overscroll-contain">{signedOut ? guestOrderEntry : pendingOrderEntry ?? orderEntryCard}</div>
@@ -1545,7 +1529,7 @@ export function ContractPage() {
       </Dialog>
 
       {/* 移动端底部常驻 K 线抽屉（默认收起） */}
-      <div className="xl:hidden">
+      <div ref={chartDock} className="xl:hidden">
         <ChartDrawer symbol={selectedMarket?.symbol ?? "BTC/USDT"} marketType="perpetual" />
       </div>
     </>

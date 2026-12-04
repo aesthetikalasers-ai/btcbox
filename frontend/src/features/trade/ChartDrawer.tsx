@@ -20,27 +20,25 @@ const TIMEFRAMES: Array<{ key: TimeframeKey; interval: string; label: string }> 
   { key: "1d", interval: "1d", label: "1D" },
 ];
 
-// Collapsed bar height (44px) and a viewport-relative expanded band. The drawer
-// opens to ~50dvh (matching the reference screenshot's 2/3-height chart) and can
-// be dragged up to 75dvh; it never covers the whole screen.
+// The perpetual drawer snaps to 3/7 of the viewport.
+// Preserve the existing 50% snap for the separate spot layout.
 const HEADER_H = 44;
 const EXPANDED_DVH = 50;
+const PERPETUAL_EXPANDED_RATIO = 3 / 7;
 const MAX_DVH = 75;
 
 /** Resolve dvh-based heights to px against the current viewport. */
-function snapHeights(): { collapsed: number; expanded: number; max: number } {
+function snapHeights(perpetual = false): { collapsed: number; expanded: number; max: number } {
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   return {
     collapsed: HEADER_H,
-    expanded: Math.round((vh * EXPANDED_DVH) / 100),
+    expanded: Math.round(vh * (perpetual ? PERPETUAL_EXPANDED_RATIO : EXPANDED_DVH / 100)),
     max: Math.round((vh * MAX_DVH) / 100),
   };
 }
 
 /**
- * Fixed bottom K-line drawer for the H5 perpetual terminal. Two states: a 36px
- * collapsed bar and a fixed 210px expanded band (no full-screen overlay). The
- * handle can be dragged between the two; tapping the collapsed bar expands it.
+ * Bottom K-line drawer. Tap or drag between the 44px bar and the expanded band.
  * Candlesticks are rendered with lightweight-charts v5 from the BTCBOX candle API.
  */
 export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", open, onOpenChange, inline = false }: { symbol?: string; marketType?: "spot" | "perpetual"; open?: boolean; onOpenChange?: (open: boolean) => void; inline?: boolean }) {
@@ -66,21 +64,24 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
     else if (open === false) setSnap("collapsed");
   }, [open, inline]);
 
-  const [heights, setHeights] = useState(snapHeights);
+  const perpetual = marketType === "perpetual";
+  const [heights, setHeights] = useState(() => snapHeights(perpetual));
   useEffect(() => {
     if (inline) return;
-    const updateHeights = () => setHeights(snapHeights());
+    const updateHeights = () => setHeights(snapHeights(perpetual));
     window.addEventListener("resize", updateHeights);
     return () => window.removeEventListener("resize", updateHeights);
-  }, [inline]);
+  }, [inline, perpetual]);
   const chartVisible = inline ? open === true : snap === "expanded";
-  const collapsed = snap === "collapsed" && dragHeight === null;
+  // Keep the active pointer target mounted until the gesture ends.
+  const collapsed = snap === "collapsed";
   const renderedHeight = dragHeight ?? heights[snap];
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Area"> | null>(null);
-  const dragRef = useRef<{ startY: number; startHeight: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ pointerId: number; startY: number; startHeight: number; moved: boolean } | null>(null);
+  const suppressTap = useRef(false);
 
   // Create chart once.
   useEffect(() => {
@@ -187,57 +188,62 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
     chart.timeScale().fitContent();
   }, [candles, timeframe]);
 
-  const nearestSnap = useCallback((h: number): Snap => {
-    const hs = snapHeights();
-    // Anything dragged past the 65dvh open position settles at the 92dvh ceiling;
-    // below that it snaps to the collapsed bar or the 65dvh open band.
-    if (h > hs.expanded) return "expanded";
-    const dists: Array<[Snap, number]> = [["collapsed", Math.abs(h - hs.collapsed)], ["expanded", Math.abs(h - hs.expanded)]];
-    dists.sort((a, b) => a[1] - b[1]);
-    return dists[0][0];
-  }, []);
+  const nearestSnap = useCallback((height: number): Snap => {
+    const hs = snapHeights(perpetual);
+    return height - hs.collapsed < (hs.expanded - hs.collapsed) / 2 ? "collapsed" : "expanded";
+  }, [perpetual]);
 
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { startY: e.clientY, startHeight: renderedHeight, moved: false };
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!e.isPrimary || e.button !== 0 || dragRef.current) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { return; }
+    suppressTap.current = false;
+    dragRef.current = { pointerId: e.pointerId, startY: e.clientY, startHeight: renderedHeight, moved: false };
     setIsDragging(true);
   };
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     const d = dragRef.current;
-    if (!d) return;
+    if (!d || d.pointerId !== e.pointerId) return;
     const dy = d.startY - e.clientY;
-    if (Math.abs(dy) > 4) d.moved = true;
-    const hs = snapHeights();
+    if (!d.moved && Math.abs(dy) < 7) return;
+    d.moved = true;
+    const hs = snapHeights(perpetual);
     setDragHeight(Math.max(hs.collapsed, Math.min(hs.max, d.startHeight + dy)));
   };
-  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const endDrag = (e: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
     const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
     dragRef.current = null;
     setIsDragging(false);
-    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* noop */ }
-    if (d && !d.moved && snap === "collapsed") {
-      setSnap("expanded");
-      setDragHeight(null);
-      return;
-    }
-    const nextSnap = nearestSnap(dragHeight ?? renderedHeight);
+    setDragHeight(null);
+    const dy = d.startY - e.clientY;
+    const moved = d.moved || Math.abs(dy) >= 7;
+    if (cancelled || !moved) return;
+    suppressTap.current = true;
+    const nextSnap = nearestSnap(d.startHeight + dy);
     setSnap(nextSnap);
     onOpenChange?.(nextSnap === "expanded");
-    setDragHeight(null);
+  };
+  const pointerHandlers = {
+    onPointerMove,
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => endDrag(event, false),
+    onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => endDrag(event, true),
+    onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => endDrag(event, true),
   };
 
-  const toggleCollapse = () => setSnap((current) => {
-    const next = current === "collapsed" ? "expanded" : "collapsed";
+  const toggleCollapse = (event?: React.MouseEvent) => {
+    if (suppressTap.current && event?.detail) { suppressTap.current = false; return; }
+    suppressTap.current = false;
+    const next = collapsed ? "expanded" : "collapsed";
+    setSnap(next);
     onOpenChange?.(next === "expanded");
-    return next;
-  });
+  };
 
   const chartBody = (visible: boolean) => (
     <div className="relative min-h-0 flex-1">
       <div ref={containerRef} className="absolute inset-0" />
-      {visible && marketType === "perpetual" && candles.length > 0 ? (
+      {visible && marketType === "perpetual" && candles[candles.length - 1]?.source ? (
         <div className="pointer-events-none absolute left-2 top-1 z-10 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-brand-text-muted">
-          {t("Source")}: {candles[candles.length - 1].source || "—"} · {new Date(candles[candles.length - 1].time).toLocaleTimeString()}
+          {t("Source")}: {candles[candles.length - 1].source} · {new Date(candles[candles.length - 1].time * 1000).toLocaleTimeString()}
         </div>
       ) : null}
       {visible && (chartLoading ? (
@@ -267,11 +273,12 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
   );
 
   return (
-    <div className={cn("trade-drawer-root", marketType === "perpetual" ? "trade-drawer-root--perpetual" : "trade-drawer-root--spot", isDragging && "is-dragging")} role="region" aria-label={t("Price chart")}>
+    <div {...pointerHandlers} className={cn("trade-drawer-root", marketType === "perpetual" ? "trade-drawer-root--perpetual" : "trade-drawer-root--spot", isDragging && "is-dragging")} role="region" aria-label={t("Price chart")}>
       <div
         className={cn(
-          "trade-drawer-panel transition-all",
-          collapsed && "border-t-2 border-brand-accent/50 shadow-[0_-6px_20px_rgba(0,0,0,0.5),inset_0_1px_0_0_rgba(14,203,129,0.35)] bg-gradient-to-r from-brand-surface via-brand-surface-2 to-brand-surface"
+          "trade-drawer-panel",
+          perpetual && "!rounded-none",
+          collapsed && !perpetual && "border-t-2 border-brand-accent/50 shadow-[0_-6px_20px_rgba(0,0,0,0.5),inset_0_1px_0_0_rgba(14,203,129,0.35)] bg-gradient-to-r from-brand-surface via-brand-surface-2 to-brand-surface"
         )}
         style={{ height: renderedHeight }}
       >
@@ -280,7 +287,9 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
           <button
             type="button"
             onClick={toggleCollapse}
-            className="group relative flex h-11 w-full shrink-0 select-none items-center justify-between px-3.5 text-[13px] text-brand-text transition-colors hover:bg-brand-surface-hover/60 active:bg-brand-surface-hover"
+            onPointerDown={perpetual ? onPointerDown : undefined}
+            aria-expanded={false}
+            className="group relative trade-drawer-grip flex h-11 w-full shrink-0 select-none items-center justify-between px-3.5 text-[13px] text-brand-text transition-colors hover:bg-brand-surface-hover/60 active:bg-brand-surface-hover"
             aria-label={t("Expand chart")}
           >
             {/* Top pill drag handle indicator */}
@@ -306,14 +315,11 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
           <>
             {/* Thin drag indicator strip. */}
             <div
-              className="trade-drawer-handle flex h-1 shrink-0 select-none items-center justify-center"
+              className={cn("trade-drawer-handle trade-drawer-grip flex shrink-0 select-none items-center justify-center", perpetual ? "relative z-20 h-3" : "h-1")}
               onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
               aria-hidden="true"
             >
-              <span className="h-0.5 w-8 rounded-full bg-brand-border" />
+              <span className="pointer-events-none h-0.5 w-8 rounded-full bg-brand-border" />
             </div>
             {/* Single-line header: title + timeframe pills + fullscreen/collapse. */}
             {/* Single-line header: title + timeframe pills + fullscreen/collapse.
@@ -323,7 +329,9 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
               <button
                 type="button"
                 onClick={toggleCollapse}
-                className="flex min-w-0 flex-1 items-center gap-1 text-left font-semibold text-[#eaecef]"
+                onPointerDown={perpetual ? onPointerDown : undefined}
+                className="trade-drawer-grip flex min-w-0 flex-1 items-center gap-1 text-left font-semibold text-[#eaecef]"
+                aria-expanded={true}
                 aria-label={t("Collapse chart")}
               >
                 <span className="min-w-0 truncate">{pairSymbol} {marketType === "spot" ? t("Spot") : t("Perpetual")} {t("Chart")}</span>
@@ -334,6 +342,7 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
                   <button
                     key={tf.key}
                     type="button"
+                    aria-pressed={timeframe === tf.key}
                     onClick={() => setTimeframe(tf.key)}
                     className={cn(
                       "rounded px-1.5 py-0.5 font-medium transition-colors",
@@ -344,14 +353,14 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
                   </button>
                 ))}
               </div>
-              <button type="button" aria-label={t("Fullscreen chart")} onClick={toggleCollapse}
+              {!perpetual ? <button type="button" aria-label={t("Fullscreen chart")} onClick={toggleCollapse}
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-brand-text-muted hover:bg-brand-surface-hover hover:text-brand-text">
                 <Maximize2 className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" aria-label={t("Collapse chart")} onClick={toggleCollapse}
+              </button> : null}
+              {!perpetual ? <button type="button" aria-label={t("Collapse chart")} onClick={toggleCollapse}
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-brand-text-muted hover:bg-brand-surface-hover hover:text-brand-text">
                 <ChevronDown className="h-4 w-4" />
-              </button>
+              </button> : null}
             </div>
           </>
         )}

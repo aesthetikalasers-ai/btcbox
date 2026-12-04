@@ -152,7 +152,7 @@ export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", leve
         </div>
         {view !== "bids" ? (
           <div className="space-y-0.5">
-            {asks.map((l, i) => renderRow(l, "ask", `a${i}`))}
+            {asks.map((l) => renderRow(l, "ask", `a${l.price}`))}
           </div>
         ) : null}
         {view === "both" ? (
@@ -163,7 +163,7 @@ export function OrderBookDepth({ mid, book, streamState, baseAsset = "BTC", leve
         ) : null}
         {view !== "asks" ? (
           <div className="space-y-0.5">
-            {bids.map((l, i) => renderRow(l, "bid", `b${i}`))}
+            {bids.map((l) => renderRow(l, "bid", `b${l.price}`))}
           </div>
         ) : null}
         </>

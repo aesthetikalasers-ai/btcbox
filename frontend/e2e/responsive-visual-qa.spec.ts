@@ -504,7 +504,7 @@ async function assertPageAtWidth(
       expect(workspaceBox, "Perpetual tablet workspace must have a layout box.").not.toBeNull();
       expect(workspaceBox!.width, "Perpetual tablet must use available page width, not a 430px phone container.").toBeGreaterThan(width * 0.85);
     }
-    await expect(workspace.getByTestId("perp-leverage-pills")).toBeVisible();
+    await expect(workspace.getByTestId("perp-mobile-leverage")).toBeVisible();
     const chartDrawer = page.locator(".trade-drawer-root");
     await expect(chartDrawer, "Perpetual chart drawer must remain available below 1024px.").toBeVisible();
     if (width >= 600) {
@@ -923,7 +923,7 @@ test("perpetual mobile depth remains six levels without changing the compact wor
   const bids = workspace.locator('[data-side="bid"]');
   await expect(asks).toHaveCount(6);
   await expect(bids).toHaveCount(6);
-  await expect(workspace.locator('[data-testid="perp-leverage-pills"]')).toBeVisible();
+  await expect(workspace.locator('[data-testid="perp-mobile-leverage"]')).toBeVisible();
   const [entryBox, bookBox] = await Promise.all([
     workspace.locator(":scope > div").first().boundingBox(),
     workspace.locator(":scope > div").nth(1).boundingBox(),

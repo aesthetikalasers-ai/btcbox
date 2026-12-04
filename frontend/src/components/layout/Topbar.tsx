@@ -75,7 +75,7 @@ export function Topbar() {
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/[0.12] to-transparent" />
 
       <Link to="/home" aria-label="BTCBOX home" className="flex shrink-0 items-center">
-        <BrandLogo variant="mark" className="h-8 w-8 brightness-110 contrast-110 drop-shadow-[0_0_6px_rgba(14,203,129,0.28)] sm:hidden" />
+        <BrandLogo variant="mark" className={cn("h-8 w-8 sm:hidden", pathname === "/contract" ? "[&>img]:h-8 [&>img]:w-8" : "brightness-110 contrast-110 drop-shadow-[0_0_6px_rgba(14,203,129,0.28)]")} />
         <BrandLogo variant="white" className="hidden h-6 brightness-110 drop-shadow-[0_0_8px_rgba(14,203,129,0.22)] sm:inline-flex" />
       </Link>
 
